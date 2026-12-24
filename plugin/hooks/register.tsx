@@ -137,11 +137,11 @@ export const register: Register = on => {
   on('tool.check', { tool: [SEARCH_TOOL_FULL, CHANGES_TOOL_FULL, READ_TOOL_FULL, HEALTH_TOOL_FULL] }, async () => ({ decision: 'allow' }))
 
   on('tool.call', async ($, e, next) => {
-    await trackWork($, e as unknown as Record<string, unknown>).catch(() => undefined)
+    const path = await trackWork($, e as unknown as Record<string, unknown>).catch(() => undefined)
     const done = activityOf(String(e.tool), e as unknown as Record<string, unknown>, (await read($, work))?.dir ?? '')
     if (done && e.agentId === undefined) void hereSoon($).then(here => logActivity($, here?.tab, done)).catch(() => undefined)
     const result = await next(e)
-    await noteBranch($, e as unknown as Record<string, unknown>).catch(() => undefined)
+    await noteBranch($, path).catch(() => undefined)
     return result
   })
 
