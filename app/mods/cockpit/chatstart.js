@@ -29,9 +29,10 @@ export class ChatStart {
     this.home = null;
     // ⏎ pressed while the plan of what was typed was still coming: the start it asked for, once that plan allows it.
     this.waiting = null;
-    // What follows the run once it made something, and whether "Cancel and remove" waits on a yes.
+    // What follows the run once it made something, whether "Cancel and remove" waits on a yes, and whether it is under way.
     this.done = null;
     this.removing = false;
+    this.leaving = false;
   }
 
   /** The agent the start runs: the one picked, else the plan's. */
@@ -66,10 +67,13 @@ export class ChatStart {
         cx.notify();
       });
     }
-    // A start over stays on show until something new is typed, or for a minute; one going on keeps the box out of it.
+    // A start over stays on show until something new is typed, or for a minute; one going on keeps the box out of it. One
+    // that failed left its words and files in the box: they are not new.
     const over = this.run && this.run.state !== "running" && now - (this.overAt ?? now) > 60_000;
-    if (this.run && !over && (this.run.state === "running" || !(text.trim() || files.length))) return;
+    if (this.run && !over && (this.run.state === "running" || !(text.trim() || files.length) || (this.run.state === "failed" && !this.differs(text, files)))) return;
     if (this.run) this.reset(cx, false);
+    // ⏎ asked for the words it was pressed on, not for the ones that took their place while its plan was coming.
+    if (text !== this.s.source) this.waiting = null;
     if (this.takes(text, files)) {
       // An answer for what was there before is dropped.
       this.asked += 1;
@@ -96,6 +100,11 @@ export class ChatStart {
   /** Whether the run started an agent, which got the words and files: one with no such step brought open work into view. */
   handed() {
     return (this.run?.steps ?? []).some((s) => s.id === "agent");
+  }
+
+  /** Whether the target is the agent the last start made, which may not be listed yet; one whose start failed is not coming. */
+  expects(target) {
+    return target === this.followed && this.run?.state !== "failed";
   }
 
   /** Asks the hub for a plan now; an answer to an older request is dropped. */
@@ -170,6 +179,11 @@ export class ChatStart {
    * until its agent has a conversation to draw.
    */
   start(cx, done, text = this.s.source, files = this.s.files) {
+    // ⏎ over a start that failed, its words still in the box, is its Retry.
+    if (this.run?.state === "failed" && !this.differs(text, files)) {
+      if (!this.leaving) (this.done = done), (this.followed = false), this.retry(cx);
+      return false;
+    }
     // ⏎ says the typing is over: what the box holds is planned at once.
     if (!this.run && this.takes(text, files)) this.replan(cx);
     if (this.checking) return (this.waiting = done), false;
@@ -201,6 +215,7 @@ export class ChatStart {
     this.sub?.stop();
     this.sub = null;
     this.run = null;
+    this.followed = false;
     this.error = null;
     this.removing = false;
     const { repo, here, agent, model, effort, fast } = this.s;
@@ -235,7 +250,7 @@ export class ChatStart {
   /** Runs the failed step again; a start the hub never recorded, as when it could not be reached, runs again from the box. */
   retry(cx) {
     const id = this.run?.id;
-    if (!id) return;
+    if (!id || this.leaving) return;
     this.error = null;
     this.removing = false;
     this.overAt = null;
@@ -261,8 +276,12 @@ export class ChatStart {
     if (!id || !this.run?.cancel) return;
     if (!sure) return (this.removing = true), cx.notify();
     this.removing = false;
+    this.leaving = true;
     cx.spawn(async (cx) => {
       const r = await hub.act("start", "cancel", [id], cx).catch((e) => ({ error: String(e?.message ?? e) }));
+      this.leaving = false;
+      // Another start was made meanwhile: it stays.
+      if (this.run?.id !== id) return;
       if (r?.error) this.error = String(r.error).replace(/^[a-z_]+: /, "");
       else this.reset(cx);
       cx.notify();

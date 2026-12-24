@@ -238,3 +238,61 @@ test("a file dropped in the box is planned again, with no word typed and the fix
   await settle();
   assert.deepEqual([hub.asked.at(-1).text, hub.asked.at(-1).dirty], ["Fix the login redirect\n/tmp/acme/mock.png", true]);
 });
+
+test("a failed start stays on show over the words it did not send, and ⏎ retries it", async () => {
+  const { start, hub, cx } = await starter(plan);
+  const files = ["/tmp/acme/mock.png"], text = "Fix the login redirect";
+  start.start(cx, () => {}, text, files);
+  await settle();
+  const id = start.run.id;
+  const failed = () => pushed(hub, { id, state: "failed", steps: [], made: {}, error: { step: "worktree", text: "exit 1" }, cancel: true });
+  failed();
+  start.sync(text, cx, Date.now(), files);
+  assert.equal(start.run?.error?.text, "exit 1", "still told on the chat's next tick");
+  start.start(cx, () => {}, text, files);
+  await settle();
+  assert.deepEqual([plain(hub.acts.at(-1)), start.run.state], [["start", "retry", [id]], "running"]);
+  failed();
+  start.sync("Fix the login redirect for Maya", cx, Date.now(), files);
+  assert.equal(start.run, null, "something new typed: a new form");
+});
+
+test("⏎ while a failed start is being removed does not run it again", async () => {
+  let removed;
+  const { start, hub, cx } = await starter(plan, (_app, action) => (action === "cancel" ? new Promise((r) => (removed = r)) : { note: "started" }));
+  await typed(start, cx, "Fix the login redirect");
+  start.start(cx, () => {});
+  pushed(hub, { id: start.run.id, state: "failed", steps: [], made: { worktree: "/w/api-fix" }, error: { step: "setup", text: "exit 1" }, cancel: true });
+  start.cancel(cx, true);
+  start.start(cx, () => {});
+  assert.ok(!hub.acts.some((a) => a[1] === "retry"));
+  removed({ error: "the worktree holds changes" });
+  await settle();
+  start.start(cx, () => {});
+  assert.ok(hub.acts.some((a) => a[1] === "retry"), "kept: it can be retried again");
+});
+
+test("words that change while ⏎ waits for its plan are not started by it", async () => {
+  const { start, hub, cx } = await starter(plan);
+  start.start(cx, () => {}, "Fix the login redirect");
+  start.sync("Drop the quota table", cx);
+  start.sync("Drop the quota table", cx, Date.now() + 1000);
+  await settle();
+  assert.equal(start.plan.title, "Drop the quota table");
+  assert.deepEqual(hub.acts, []);
+});
+
+test("a start of new words made while a failed one is being removed is still followed", async () => {
+  let removed;
+  const { start, hub, cx } = await starter(plan, (_app, action) => (action === "cancel" ? new Promise((r) => (removed = r)) : { note: "started" }));
+  await typed(start, cx, "Fix the login redirect");
+  start.start(cx, () => {});
+  pushed(hub, { id: start.run.id, state: "failed", steps: [], made: { worktree: "/w/api-fix" }, error: { step: "setup", text: "exit 1" }, cancel: true });
+  start.cancel(cx, true);
+  await typed(start, cx, "Store the quota");
+  start.start(cx, () => {});
+  const id = start.run.id;
+  removed({ note: "removed" });
+  await settle();
+  assert.equal(start.run?.id, id);
+});

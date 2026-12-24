@@ -286,3 +286,28 @@ test("⏎ in the box of an agent just started, not listed yet, starts no second 
   assert.deepEqual(f.held(), ["t45", "", ["/tmp/acme/late.png"]], "it waits there");
   assert.equal(f.told().length, 1);
 });
+
+test("a start that failed in its terminal holds back no new one typed there, and its Retry from another box is followed", async () => {
+  const f = await emptyBox("worktree");
+  const works = () => f.acts.filter(([app, action]) => app === "start" && action === "work").length;
+  const failed = () => f.starts.at(-1)({ id: f.chat.starter.run.id, state: "failed", steps: [{ id: "agent", text: "" }], made: { pane: "t45" }, error: { step: "setup", text: "exit 1" } });
+  f.type("ENG-412");
+  await f.press();
+  failed();
+  assert.equal(f.chat.target, "t45");
+  assert.equal(f.chat.starter.expects("t45"), false);
+  f.chat.open("start:", f.cx);
+  f.type("ENG-412");
+  await f.press();
+  assert.deepEqual(f.acts.at(-1).slice(0, 2), ["start", "retry"]);
+  f.waiting.at(-1).resolve({ note: "running the setup again" });
+  await f.tick();
+  failed();
+  assert.deepEqual(f.held(), ["t45", "", []], "followed to its terminal again");
+  f.type("ENG-415");
+  f.chat.starter.sync("ENG-415", f.cx);
+  await f.press();
+  f.chat.starter.sync("ENG-415", f.cx, Date.now() + 1000);
+  await f.tick();
+  assert.deepEqual([works(), f.told()], [2, []]);
+});

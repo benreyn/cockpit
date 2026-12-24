@@ -476,7 +476,7 @@ export default class Chat {
         this.asked(cx);
         this.keepBox();
         // With no agent to read, the box is Start work: what it holds is planned on this clock.
-        if (this.value && !this.row() && !this.session() && !(this.target && this.target === this.starter.followed)) this.starter.sync(this.input.value(), cx, Date.now(), this.files);
+        if (this.value && !this.row() && !this.session() && !this.starter.expects(this.target)) this.starter.sync(this.input.value(), cx, Date.now(), this.files);
         await hub.sleep(cx, 400);
       }
     });
@@ -2177,7 +2177,7 @@ export default class Chat {
     const text = [...this.files, typed].filter(Boolean).join("\n");
     if (!row && !live) {
       // The agent the last start made, not listed yet: its box keeps what it holds rather than start another.
-      if (subject && subject === this.starter.followed) return notify({ title: "No agent here yet", body: "What the box holds stays: send it once its conversation shows.", level: "info", timeout: 4000 });
+      if (subject && this.starter.expects(subject)) return notify({ title: "No agent here yet", body: "What the box holds stays: send it once its conversation shows.", level: "info", timeout: 4000 });
       // What a window command typed starts from a click on ↑ only: ⏎ is the person's key, whatever it was meant for.
       const outside = this.typedOutside;
       if (outside && outside.target === (this.target ?? null) && this.input.value().trim()) {
