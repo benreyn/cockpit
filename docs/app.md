@@ -609,8 +609,8 @@ duplicates (each refusing to overwrite) and trashes files (Finder's Trash, or th
 repository at a time (pills switch between them): Work lists the conflicts, the staged and the unstaged files with
 their line counts, stages and unstages a file (hover `+`/`−`) or a hunk (a click on its header in the diff below, `git
 apply --cached [-R]` of `gitlog.js`'s `hunkPatch`), sets a file aside in a stash of its own, and commits what is staged
-(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6) with their refs,
-author and age, a commit's message, files and diff under it; Refs lists branches, remotes, tags and stashes (apply,
+(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6), the local ones or all of them (a switch, kept
+in shared `cockpit.git.branches`), with their refs, author and age, a commit's message, files and diff under it; Refs lists branches, remotes, tags and stashes (apply,
 pop, drop). Fetch, pull `--ff-only` and push sit in the header; nothing merges, rebases, resets or forces, and every
 write checks first that HEAD has not moved and no `index.lock` is held. Its diffs are the review view's with the scopes
 `staged`, `unstaged` and `commit` (`commit: <sha>`), limited to `paths`. Search (⌃⌘6, ⌘⇧F switches it with Files)

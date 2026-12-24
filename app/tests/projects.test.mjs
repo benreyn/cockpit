@@ -66,6 +66,58 @@ test("the Git panel shows the shown repository first, and a commit's page from i
   assert.equal(git.webOf("/srv/git/api"), null);
 });
 
+test("History reads the local branches or all of them, keeps the choice, and drops a read made for the other", async () => {
+  const logs = [], kept = [];
+  const git = await load("git.js", {
+    herdr: {
+      exec: (_program, args) => new Promise((done) => logs.push({ args, done: (out) => done({ code: 0, stdout: out }) })),
+      setShared: (...a) => kept.push(a),
+    },
+    "./projects.js": { READ: [] },
+    "./gitlog.js": { parseLog: (out) => [out], lanes: () => ({ rows: [], width: 1 }) },
+  });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, branches: "all", log: null });
+  const work = [];
+  const cx = { spawn: (run) => work.push(run(cx)), notify() {} };
+  const late = g.readLog();
+  g.showBranches("local", cx);
+  assert.ok(logs[0].args.includes("--remotes") && logs[0].args.includes("--tags"));
+  assert.ok(logs[1].args.includes("--branches") && !logs[1].args.includes("--remotes") && !logs[1].args.includes("--tags"));
+  logs[1].done("local");
+  await work[0];
+  logs[0].done("all");
+  await late;
+  assert.deepEqual([...g.log.commits], ["local"], "the read of all branches landed last and is dropped");
+  assert.deepEqual(kept, [["cockpit.git.branches", "local"]]);
+});
+
+test("History's switch asks for the branches clicked, and a new panel starts on the choice kept", async () => {
+  const clicks = new Map();
+  const element = (id) => new Proxy({}, { get: (_t, name) => (...args) => {
+    if (name === "id") return element(args[0]);
+    if (name === "on_click") clicks.set(id, args[0]);
+    if (name === "when" && args[0]) args[1](element(id));
+    return element(id);
+  } });
+  const make = () => element(null);
+  const git = await load("git.js", {
+    herdr: { shared: (key) => (key === "cockpit.git.branches" ? "local" : null), settings: () => ({}) },
+    "gpui-base": { h_flex: make, v_flex: make, VirtualListScrollHandle: { new: () => ({}) } }, "gpui-kit": { div: make },
+    "./ui.js": { TEXT: {}, RADIUS: {}, Hover: class {} }, "./diff.js": { DiffView: class {} },
+  });
+  const g = new git.default();
+  g.refresh = () => {};
+  g.init({}, { timer: { every() {} } });
+  assert.equal(g.branches, "local");
+  const asked = [];
+  g.showBranches = (v) => asked.push(v);
+  g.history({});
+  clicks.get("git-branches-all")();
+  clicks.get("git-branches-local")();
+  assert.deepEqual(asked, ["all", "local"]);
+});
+
 test("Files opens the folders down to a file, whichever spelling of /tmp it is given, and checks new names", async () => {
   const files = await load("files.js");
   assert.deepEqual([...files.foldersTo("/w/api", "/w/api/lib/acme/quota.ex")], ["/w/api/lib", "/w/api/lib/acme"]);

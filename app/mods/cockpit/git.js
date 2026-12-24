@@ -25,6 +25,8 @@ const MAX_LANES = 6;
 const EVERY = 2000;
 /** The split between the list and the diff, as a share of the panel's body. */
 const SPLIT = "cockpit.git.split";
+/** Which branches History draws: "local" or "all". */
+const BRANCHES = "cockpit.git.branches";
 const MARK_TONE = { A: "success", "?": "success", D: "destructive", U: "warning", R: "info", M: "info" };
 
 const mono = () => settings().font_family ?? "Menlo";
@@ -58,6 +60,7 @@ export default class Git {
     this.toasts = new Toaster();
     this.scroll = VirtualListScrollHandle.new();
     this.split = shared(SPLIT) ?? 0.45;
+    this.branches = shared(BRANCHES) ?? "all";
     this.every = EVERY;
     this.open = { staged: true, unstaged: true, conflicts: true, branches: true, tags: false, stashes: true };
     this.refresh(cx);
@@ -154,8 +157,11 @@ export default class Git {
     }
   }
 
+  /** The log of the local branches or of every ref; a read is dropped when the choice or the repository changed meanwhile. */
   async readLog() {
-    const r = await this.git(["log", "--branches", "--tags", "--remotes", "HEAD", "--date-order", "-n", "1000", `--format=${LOG_FORMAT}`]);
+    const { root, branches } = this;
+    const r = await this.git(["log", "--branches", ...(branches === "local" ? [] : ["--tags", "--remotes"]), "HEAD", "--date-order", "-n", "1000", `--format=${LOG_FORMAT}`]);
+    if (root !== this.root || branches !== this.branches) return;
     const commits = r.code === 0 ? parseLog(r.stdout) : [];
     const { rows, width } = lanes(commits);
     this.log = { commits, rows, width: Math.min(width, MAX_LANES) };
@@ -365,6 +371,16 @@ export default class Git {
     this.diffFor = null;
     if (mode === "work") this.selected = null;
     this.refresh(cx);
+    cx.notify();
+  }
+
+  /** Draws the local branches alone in History, or all of them, and keeps the choice. */
+  showBranches(branches, cx) {
+    if (branches === this.branches) return;
+    this.branches = branches;
+    setShared(BRANCHES, branches);
+    this.log = null;
+    cx.spawn(async (cx) => (await this.readLog(), cx.notify()));
     cx.notify();
   }
 
@@ -695,7 +711,15 @@ export default class Git {
       .child(div().w(30).flex_none().text_right().text_size(TEXT.xs).font_family(mono()).text_color(k.dim).child(shortAgo(c.at)));
   }
 
+  /** The graph, under the switch between the local branches and all of them. */
   history(k) {
+    return v_flex()
+      .size_full()
+      .child(h_flex().flex_none().px(8).py(4).child(TabsLike(k, "git-branches", [["local", "Local"], ["all", "All branches"]], this.branches, (v, cx) => this.showBranches(v, cx))))
+      .child(div().flex_1().min_h(0).child(this.graph(k)));
+  }
+
+  graph(k) {
     if (!this.log) return v_flex().p(12).gap(8).children([1, 2, 3, 4].map(() => Skeleton({ h: 18 })));
     if (!this.log.commits.length) return Empty({ icon: "git-commit", title: "No commits yet", description: "The first commit shows here." });
     const pending = this.workFiles().length;
