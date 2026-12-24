@@ -198,6 +198,9 @@ fn branches_are_named_from_the_template() {
     let own = Config(json!({"start": {"branch": "{key}/{slug}"}}));
     assert_eq!(branch_name(&own, "ENG-9", "Ship it"), "eng-9/ship-it");
     assert_eq!(slug("A very long title that goes on and on"), "very-long-title-that-goes");
+    assert_eq!(slug("Fix the login\n/tmp/shots/before.png"), "fix-login", "what is attached names nothing");
+    assert_eq!(slug("/tmp/shots/before.png"), "tmp-shots-before-png", "unless it comes first");
+    assert_eq!(slug("/review\nthe login flow"), "review-login-flow", "a command's words stay");
     assert_eq!(branch_name(&cfg, "", "« … »"), "", "nothing to name it after");
 }
 
