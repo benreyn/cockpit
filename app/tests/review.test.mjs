@@ -330,6 +330,28 @@ test("a branch picked from the menu is taken by the copy reviewing that reposito
   assert.equal(calls.at(-1).branch, null);
 });
 
+test("a repository opened on one of its branches reads what that branch adds, at once even while another read is on its way", async () => {
+  const calls = [];
+  const model = (repo, branch) => ({ repo, scope: "branch", hash: "h1", files: [], about: { branch, head: "main", base: "main", checked_out: false } });
+  const { Review } = await reviewModule([model("/r/web", "main"), model("/r/api", "feat")], { calls, stubs: drawing(new Map()).stubs });
+  const r = copy(Review, "/r/web", { focusFacts: () => ({ terminal: "app:t41", cwd: "/r/web" }) });
+  const work = [];
+  const cx = { spawn: (f) => work.push(f(cx)), notify() {} };
+  r.load(cx);
+  r.command("review:open:/r/api|feat", cx);
+  while (work.length) await work.shift();
+  assert.deepEqual(calls.map((c) => [c.repo, c.scope, c.branch]), [["/r/web", "uncommitted", null], ["/r/api", "branch", "feat"]]);
+  assert.equal(r.model.about.branch, "feat");
+  r.command("review:open:/r/api", cx);
+  assert.equal(r.branch, null, "a repository alone opens on its checkout");
+  // Asked from a panel, which has the focus and names no terminal: the agent's pane focused again changes nothing.
+  Object.assign(r, { repos: () => [], seen: { terminal: "app:t41", cwd: "/r/web" }, focusFacts: () => ({ terminal: null, cwd: null }) });
+  r.command("review:open:/r/api|feat", cx);
+  r.focusFacts = () => ({ terminal: "app:t41", cwd: "/r/web" });
+  r.follow({ timer: { after: (_ms, f) => f(cx) } });
+  assert.deepEqual([r.repo, r.branch], ["/r/api", "feat"]);
+});
+
 test("Windows review headings use the repository basename", async () => {
   const state = new Map([["layout", "cockpit"], ["cockpit.panel.where", { cwd: "C:/acme", repos: [] }]]);
   const d = drawing(state);

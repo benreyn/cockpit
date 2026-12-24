@@ -712,7 +712,7 @@ const SHAPES = {
   "chat:mirror:*": ["chat:mirror:/model", "act"],
   "start:type:*": ["start:type:ENG-412", "nav"], "palette:type:*": ["palette:type:fork", "act"], "show:go:*": ["show:go:deploy#go", "nav"],
   "show:ask:*": ["show:ask:1:A", "nav"], "show:hide:*": ["show:hide:deploy", "nav"], "review:submit": ["review:submit", "act"],
-  "review:open:*": ["review:open:/Users/me/code/api", "nav"], "review:follow:*": ["review:follow:app:t3", "nav"], "review:scope:*": ["review:scope:branch", "nav"],
+  "review:open:*": ["review:open:/Users/me/code/api", "nav"], "review:open:*|*": ["review:open:/Users/me/code/api|feat", "nav"], "review:follow:*": ["review:follow:app:t3", "nav"], "review:scope:*": ["review:scope:branch", "nav"],
   "review:branch:*|*": ["review:branch:feat|/Users/me/code/api", "nav"],
   "review:mode:*": ["review:mode:walkthrough", "nav"], "code:save": ["code:save", "act"], "routines:template:*": ["routines:template:standup", "act"],
   "routines:change:*": ["routines:change:sweep", "nav"], "runbook:book:*": ["runbook:book:eng-1:talk", "act"], "runbook:done:*": ["runbook:done:eng-1#2", "act"],

@@ -118,6 +118,39 @@ test("History's switch asks for the branches clicked, and a new panel starts on 
   assert.deepEqual(asked, ["all", "local"]);
 });
 
+test("a commit picked in History finds its branch among the refs that contain it, the checked-out one first on its tip", async () => {
+  const calls = [];
+  const git = await load("git.js", {
+    herdr: { exec: async (_program, args) => (calls.push(args), { code: 0, stdout: args[0] === "for-each-ref" ? "holders" : "" }) },
+    "./projects.js": { READ: [] },
+    "./gitlog.js": { HOLDER_FORMAT: "fields", branchOf: (out) => (out === "holders" ? "eng-412" : null) },
+  });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, diff: { set() {} }, loadDiff: async () => {}, log: { commits: [{ sha: "a1", refs: [] }, { sha: "b2", refs: [{ name: "eng-413", kind: "head" }] }] } });
+  const work = [];
+  const cx = { spawn: (run) => work.push(run(cx)), notify() {} };
+  g.pickCommit("a1", cx);
+  await work[0];
+  assert.equal(g.commit.branch, "eng-412");
+  assert.deepEqual([...calls.find((a) => a[0] === "for-each-ref")], ["for-each-ref", "--contains", "a1", "--sort=committerdate", "--format=fields", "refs/heads", "refs/remotes"]);
+  g.pickCommit("b2", cx);
+  await work[1];
+  assert.equal(g.commit.branch, "eng-413");
+});
+
+test("Open in Review shows the Review panel, then asks it for the commit's branch in the repository shown", async () => {
+  const did = [];
+  const git = await load("git.js", { herdr: { run: (c) => did.push(c) }, "./commands.js": { openPanel: (name) => did.push(`panel ${name}`) } });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, commit: { sha: "a1", branch: "eng-412" } });
+  let later;
+  g.openInReview({ timer: { after: (_ms, f) => (later = f) } });
+  assert.deepEqual(did, ["panel review"]);
+  g.commit = { sha: "b2", branch: "main" };
+  later();
+  assert.deepEqual(did, ["panel review", "cockpit.review:open:/w/api|eng-412"], "the branch clicked, whatever is picked since");
+});
+
 test("Files opens the folders down to a file, whichever spelling of /tmp it is given, and checks new names", async () => {
   const files = await load("files.js");
   assert.deepEqual([...files.foldersTo("/w/api", "/w/api/lib/acme/quota.ex")], ["/w/api/lib", "/w/api/lib/acme"]);

@@ -609,8 +609,10 @@ duplicates (each refusing to overwrite) and trashes files (Finder's Trash, or th
 repository at a time (pills switch between them): Work lists the conflicts, the staged and the unstaged files with
 their line counts, stages and unstages a file (hover `+`/`−`) or a hunk (a click on its header in the diff below, `git
 apply --cached [-R]` of `gitlog.js`'s `hunkPatch`), sets a file aside in a stash of its own, and commits what is staged
-(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6), the local ones or all of them (a switch, kept
-in shared `cockpit.git.branches`), with their refs, author and age, a commit's message, files and diff under it; Refs lists branches, remotes, tags and stashes (apply,
+(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6), the local ones or
+all of them (a switch, kept in shared `cockpit.git.branches`), with their refs, author and age, a commit's message,
+files and diff under it, and Open in Review, which shows the branch the commit is on (`gitlog.js`'s `branchOf`) in the
+Review panel, unless origin's default branch has the commit; Refs lists branches, remotes, tags and stashes (apply,
 pop, drop). Fetch, pull `--ff-only` and push sit in the header; nothing merges, rebases, resets or forces, and every
 write checks first that HEAD has not moved and no `index.lock` is held. Its diffs are the review view's with the scopes
 `staged`, `unstaged` and `commit` (`commit: <sha>`), limited to `paths`. Search (⌃⌘6, ⌘⇧F switches it with Files)
@@ -1896,8 +1898,8 @@ stretch of skips: it keeps the first skip's id).
   walkthrough place of its own, `<scope>@<branch>`). The footer's To button (⇧T) picks who gets it among the
   agents view's rows working in the repo (driven ones included) or a new agent, which `start work` opens in the repo's
   checkout (`{source: "prompt", text: <prompt>, repo, worktree: "here", dirty: true}`); the choice is kept per repo in
-  shared `review.to`. Commands `cockpit.review:open:<path>` reviews that folder; `review:scope:<s>`,
-  `review:mode:diff|walk`, `review:submit`, `review:to` (the menu), `review:to:<handle|new>`, `review:branch` (the
+  shared `review.to`. Commands `cockpit.review:open:<path>` reviews that folder, `review:open:<path>|<branch>` what that
+  branch adds there; `review:scope:<s>`, `review:mode:diff|walk`, `review:submit`, `review:to` (the menu), `review:to:<handle|new>`, `review:branch` (the
   menu), `review:branch:<name>|<repo>` (taken by the copy reviewing that repo), `review:follow:<handle>`
   (empty: the focus again).
   The herdr TUI's review space (`cockpit review`, `prefix+shift+c`) reads the same scopes with `review::read` and

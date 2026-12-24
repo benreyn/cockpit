@@ -229,7 +229,8 @@ export default class Review {
         this.error = String(e?.message ?? e);
       }
       this.loading = false;
-      const again = this.again;
+      // What is shown changed while this was read: the new one is read at once.
+      const again = this.again || repo !== this.repo || scope !== this.scope || branch !== this.branch;
       this.again = false;
       this.next = again ? 0 : Date.now() + (this.scope === "pr" ? 20000 : this.model?.walkthrough?.status === "running" ? 2000 : 3000);
       cx.notify();
@@ -491,10 +492,15 @@ export default class Review {
         if (!repo || repo === this.reviewed() || repo === this.repo) this.setBranch(name, cx);
       } else if (action === "branch") this.openBranches(!take(c, key));
       else if (action === "open" && arg.startsWith("/")) {
-        // Another view (the palette, show's diff) asks for a repo's review: it stays on it until the focus moves.
+        // Another view (the palette, show's diff, the Git panel) asks for a repo's review, or for one of its branches
+        // (`<path>|<branch>`): it stays on it until the focus moves.
+        const [path, branch] = arg.split("|");
         this.picked = null;
-        this.seen = this.focusFacts();
-        this.review(arg);
+        // A panel with the focus names no terminal: the agent followed until now stays the one a move is told from.
+        const at = this.focusFacts();
+        if (at?.terminal || !this.seen) this.seen = at;
+        this.review(path);
+        if (branch) (this.branch = branch), (this.scope = "branch");
         this.load(cx);
       } else if (action === "scope") this.setScope(arg, cx);
       else if (action === "mode") this.setMode(arg, cx);
