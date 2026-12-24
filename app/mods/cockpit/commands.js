@@ -12,7 +12,7 @@ import { openCode } from "./code.js";
 import { openGoto } from "./goto.js";
 import { openSettings } from "./doctor.js";
 import { openUsage } from "./usage.js";
-import { openStart } from "./start.js";
+import { openStart, openTask } from "./start.js";
 import { keyed, take } from "./person.js";
 import { openMenu } from "./ui.js";
 import { undoToast } from "./agentsui.js";
@@ -53,6 +53,7 @@ export const CATALOGUE = [
   entry("cockpit.goto", "Go to file…", "search", "Window", "open file quick find fuzzy name path"),
   entry("cockpit.usage", "Usage and limits", "gauge", "Agents", "quota limits tokens spend estimate account plan"),
   entry("cockpit.start", "Start work…", "play", "Agents", "new agent worktree ticket pr prompt task branch"),
+  entry("cockpit.new-task", "New task", "message-square-plus", "Agents", "new tab start work agent worktree ticket pr prompt branch"),
   entry("cockpit.resume", "Resume stopped agents", "play", "Agents", "restart reboot resume session"),
   entry("cockpit.queue", "Prompt queue", "list", "Agents", "follow-ups send later", { layouts: ["cockpit"] }),
   entry("cockpit.session", "Start a session cockpit drives", "bot", "Agents", "claude driven new chat"),
@@ -570,6 +571,7 @@ const WINDOW = {
   // Search and Files take turns: the key goes back to the tree from the search.
   search: () => openPanel(panelOpen() && (nodeOf("panel-body")?.active ?? shared(PANEL_CHILD)) === "search" ? "files" : "search"),
   start: () => openStart(),
+  "new-task": () => openTask(),
   kit: () => openOverlay({ mod: MOD, props: { app: "kit" }, kind: "window", key: "cockpit-kit", width: 0.85, height: 0.9 }),
   "kit:": (tab) => openOverlay({ mod: MOD, props: { app: "kit", tab }, kind: "window", key: "cockpit-kit", width: 0.85, height: 0.9 }),
   "code:open:": (path) => openCode(path),
