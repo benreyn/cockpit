@@ -1,7 +1,8 @@
 // The clipboard's image as a file, for a box to send with its words: a mod reads only the clipboard's text, so the
 // system's own tool writes the image (osascript on macOS, wl-paste or xclip elsewhere) to a new private file.
 
-import { exec } from "herdr";
+import * as herdr from "herdr";
+import { exec, window as win } from "herdr";
 
 /** The largest image a paste keeps, in bytes: past it, the file is the way. */
 export const MAX_IMAGE = 20 * 1024 * 1024;
@@ -50,6 +51,17 @@ export async function pasteImage(run = exec) {
   } catch (e) {
     return { error: "the clipboard's image could not be read", detail: String(e?.message ?? e) };
   }
+}
+
+/**
+ * The files the person chooses, as paths: Herdr's own picker, or macOS's open panel under a Herdr without one. Null where
+ * neither is there: a drop is the way.
+ */
+export async function chooseFiles() {
+  if (typeof herdr.pickFiles === "function") return (await herdr.pickFiles({ prompt: "Attach", multiple: true })) ?? [];
+  if (win()?.platform !== "macos") return null;
+  const script = ["try", 'return POSIX path of (choose file with prompt "Send a file to the agent")', "on error", 'return ""', "end try"];
+  return [String((await exec("osascript", script.flatMap((line) => ["-e", line])))?.stdout ?? "").trim()].filter(Boolean);
 }
 
 /** A whole line of a prompt that is an image's path, the way the box sends the files riding with it. */

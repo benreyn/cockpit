@@ -1772,6 +1772,31 @@ export function Pills(id, options, value, onPick, { size = "sm" } = {}) {
     );
 }
 
+/** A quiet chip that says what is picked and opens a menu of `items` (openMenu's, or a function that lists them). */
+export function Picker(id, { label, icon, logo, color, tooltip, items }, k = tokens()) {
+  return h_flex()
+    .id(id)
+    .h(26)
+    .px(7)
+    .gap(5)
+    .flex_none()
+    .items_center()
+    .rounded(RADIUS.md)
+    .cursor_pointer()
+    .text_size(TEXT.sm)
+    .text_color(color ?? k.mutedFg)
+    .hover((s) => s.bg(k.accent))
+    .tooltip(tooltip)
+    .when(Boolean(icon), (e) => e.child(Icon(icon, { size: 14, color: color ?? k.mutedFg })))
+    .when(Boolean(logo), (e) => e.child(AgentLogo(logo, { size: 14, color: color ?? k.mutedFg })))
+    .child(div().child(label))
+    .child(Icon("chevron-down", { size: 13, color: k.dim }))
+    .on_click((_e, cx) => {
+      openMenu(typeof items === "function" ? items() : items, { width: 240 });
+      cx.notify();
+    });
+}
+
 /** A switch (shadcn's <Switch>): on or off, `onToggle(cx)`. */
 export function Toggle(id, on, onToggle, { tooltip } = {}) {
   const k = tokens();
