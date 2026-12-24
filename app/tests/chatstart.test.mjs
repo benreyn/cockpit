@@ -223,3 +223,18 @@ test("a failed start that made nothing has nothing to remove", async () => {
   await settle();
   assert.ok(!hub.acts.some((a) => a[1] === "cancel"));
 });
+
+test("a file dropped in the box is planned again, with no word typed and the fixes picked kept", async () => {
+  const { start, hub, cx } = await starter(plan);
+  await typed(start, cx, "Fix the login redirect");
+  start.fix({ dirty: true }, cx);
+  await settle();
+  // The box adds to its own list in place.
+  const files = [];
+  start.sync("Fix the login redirect", cx, Date.now(), files);
+  files.push("/tmp/acme/mock.png");
+  start.sync("Fix the login redirect", cx, Date.now(), files);
+  start.sync("Fix the login redirect", cx, Date.now() + 1000, files);
+  await settle();
+  assert.deepEqual([hub.asked.at(-1).text, hub.asked.at(-1).dirty], ["Fix the login redirect\n/tmp/acme/mock.png", true]);
+});

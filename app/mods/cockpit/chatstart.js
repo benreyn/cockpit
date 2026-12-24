@@ -58,7 +58,7 @@ export class ChatStart {
    * What the box holds, read on the chat's own clock while it has no agent: a change is planned once typing settles,
    * and a plan that never came back is asked for again.
    */
-  sync(text, cx, now = Date.now()) {
+  sync(text, cx, now = Date.now(), files = this.s.files) {
     if (this.home === null) {
       this.home = "";
       cx.spawn(async (cx) => {
@@ -68,10 +68,9 @@ export class ChatStart {
     }
     // A start over stays on show until something new is typed, or for a minute; one going on keeps the box out of it.
     const over = this.run && this.run.state !== "running" && now - (this.overAt ?? now) > 60_000;
-    if (this.run && !over && (this.run.state === "running" || !text.trim())) return;
+    if (this.run && !over && (this.run.state === "running" || !(text.trim() || files.length))) return;
     if (this.run) this.reset(cx, false);
-    if (text !== this.s.source) {
-      this.s = edited(this.s, "source", text);
+    if (this.takes(text, files)) {
       // An answer for what was there before is dropped.
       this.asked += 1;
       this.checking = true;
@@ -79,6 +78,24 @@ export class ChatStart {
     } else if ((this.due && now >= this.due) || (!this.checking && this.catalogDue && now >= this.catalogDue) || (!this.plan && !this.checking) || (this.checking && !this.due && now - this.askedAt > 15_000)) {
       this.replan(cx);
     }
+  }
+
+  /** Whether the box's words or files are not the form's. */
+  differs(text, files) {
+    return text !== this.s.source || files.length !== this.s.files.length || files.some((f, i) => f !== this.s.files[i]);
+  }
+
+  /** Puts the box's words and files in the form; false when it holds them already. The box adds to its list in place: a copy is kept. */
+  takes(text, files) {
+    if (!this.differs(text, files)) return false;
+    if (text !== this.s.source) this.s = edited(this.s, "source", text);
+    this.s = edited(this.s, "files", [...files]);
+    return true;
+  }
+
+  /** Whether the run started an agent, which got the words and files: one with no such step brought open work into view. */
+  handed() {
+    return (this.run?.steps ?? []).some((s) => s.id === "agent");
   }
 
   /** Asks the hub for a plan now; an answer to an older request is dropped. */
@@ -152,12 +169,9 @@ export class ChatStart {
    * follow, or with no key once a start that made none (one brought into view) is over; the run stays on show here
    * until its agent has a conversation to draw.
    */
-  start(cx, done, text = null) {
+  start(cx, done, text = this.s.source, files = this.s.files) {
     // ⏎ says the typing is over: what the box holds is planned at once.
-    if (text !== null && text !== this.s.source && !this.run) {
-      this.s = edited(this.s, "source", text);
-      this.replan(cx);
-    }
+    if (!this.run && this.takes(text, files)) this.replan(cx);
     if (this.checking) return (this.waiting = done), false;
     if (!this.ready()) return false;
     const request = this.request();

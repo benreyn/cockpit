@@ -476,7 +476,7 @@ export default class Chat {
         this.asked(cx);
         this.keepBox();
         // With no agent to read, the box is Start work: what it holds is planned on this clock.
-        if (this.value && !this.row() && !this.session()) this.starter.sync(this.input.value(), cx);
+        if (this.value && !this.row() && !this.session() && !(this.target && this.target === this.starter.followed)) this.starter.sync(this.input.value(), cx, Date.now(), this.files);
         await hub.sleep(cx, 400);
       }
     });
@@ -2176,13 +2176,15 @@ export default class Chat {
     const typed = this.input.value().trim();
     const text = [...this.files, typed].filter(Boolean).join("\n");
     if (!row && !live) {
+      // The agent the last start made, not listed yet: its box keeps what it holds rather than start another.
+      if (subject && subject === this.starter.followed) return notify({ title: "No agent here yet", body: "What the box holds stays: send it once its conversation shows.", level: "info", timeout: 4000 });
       // What a window command typed starts from a click on ↑ only: ⏎ is the person's key, whatever it was meant for.
       const outside = this.typedOutside;
       if (outside && outside.target === (this.target ?? null) && this.input.value().trim()) {
         if (how === "key") return notify({ title: "Typed from outside the window", body: "Click ↑ to start it.", level: "info", timeout: 4000 });
       }
       // No agent to send it to: the box starts one (with no prompt too), and the chat follows it once it is there.
-      this.starter.start(cx, (key, cx) => (this.clearBox(), key && this.open(key, cx)), this.input.value());
+      this.starter.start(cx, (key, cx) => this.startOver(subject, key, cx), this.input.value(), this.files);
       return cx.notify();
     }
     if (!text || this.sent?.state === "sending") return cx.notify();
@@ -2224,6 +2226,27 @@ export default class Chat {
       }
       cx.notify();
     });
+  }
+
+  /**
+   * A start from the subject's box is over, `key` the agent it made or brought up: what went with it leaves that box,
+   * and a file attached since moves to the agent's. Work that was open already was handed nothing: its words and files
+   * go to its own box, or to a start box when no agent is named, and the person is told.
+   */
+  startOver(subject, key, cx) {
+    const { source, files } = this.starter.s;
+    const unsent = files.length > 0 && !this.starter.handed();
+    const here = subject === this.target;
+    const since = (here ? this.files : (this.drafts.get(subject)?.files ?? [])).filter((f) => !files.includes(f));
+    const left = unsent ? [...files, ...since] : since;
+    if (here) this.clearBox();
+    else this.drafts.delete(subject);
+    const to = key || (left.length ? BLANK : null);
+    if (to) this.open(to, cx);
+    for (const path of left) this.attach(path, cx);
+    if (!unsent) return;
+    this.input.set_value([this.input.value(), source].filter(Boolean).join("\n"));
+    notify({ title: `\u201c${this.starter.run.label || this.starter.run.title}\u201d was open already`, body: "Nothing was sent to it: your words and files are in the box.", level: "warning" });
   }
 
   /**
