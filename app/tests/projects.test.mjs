@@ -120,8 +120,9 @@ test("History's switch asks for the branches clicked, and a new panel starts on 
 
 test("a commit picked in History finds its branch among the refs that contain it, the checked-out one first on its tip", async () => {
   const calls = [];
+  let holders = "holders";
   const git = await load("git.js", {
-    herdr: { exec: async (_program, args) => (calls.push(args), { code: 0, stdout: args[0] === "for-each-ref" ? "holders" : "" }) },
+    herdr: { exec: async (_program, args) => (calls.push(args), { code: 0, stdout: args[0] === "for-each-ref" ? holders : "" }) },
     "./projects.js": { READ: [] },
     "./gitlog.js": { HOLDER_FORMAT: "fields", branchOf: (out) => (out === "holders" ? "eng-412" : null) },
   });
@@ -136,6 +137,10 @@ test("a commit picked in History finds its branch among the refs that contain it
   g.pickCommit("b2", cx);
   await work[1];
   assert.equal(g.commit.branch, "eng-413");
+  holders = "origin's default";
+  g.pickCommit("b2", cx);
+  await work[2];
+  assert.equal(g.commit.branch, null, "nothing to review there, checked out or not");
 });
 
 test("Open in Review shows the Review panel, then asks it for the commit's branch in the repository shown", async () => {

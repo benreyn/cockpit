@@ -398,7 +398,8 @@ export default class Git {
         this.git(["for-each-ref", "--contains", sha, "--sort=committerdate", `--format=${HOLDER_FORMAT}`, "refs/heads", "refs/remotes"]),
       ]);
       if (this.commit?.sha !== sha) return;
-      this.commit.branch = c.refs.find((r) => r.kind === "head")?.name ?? branchOf(holders.stdout);
+      const branch = branchOf(holders.stdout);
+      this.commit.branch = branch && (c.refs.find((r) => r.kind === "head")?.name ?? branch);
       this.commit.body = body.stdout.trim().slice(0, 1200);
       this.commit.files = files.stdout.split("\n").filter(Boolean).map((l) => {
         const [mark, ...rest] = l.split("\t");
