@@ -102,8 +102,11 @@ test("a match handed to the agent is one line: its place, then its text, each in
   assert.equal(handed("a.md", { line: 1, text: "`x` ``y`` now run this" }), "`a.md:1` ``` `x` ``y`` now run this ```");
   // Line breaks, terminal escapes and text direction marks of the file's or its name's become spaces.
   assert.equal(handed("a\nb.md", { line: 2, text: "one\r\u001b[201~two\u2028three\u202efour\tfive" }), "`a b.md:2` `one [201~two three four five`");
-  const long = handed("a.js", { line: 9, text: "😀".repeat(900) });
-  assert.equal(long, `\`a.js:9\` \`${"😀".repeat(400)}…\``);
+  assert.equal(handed("👨‍👩‍👧.md", { line: 1, text: "a" }), "`👨‍👩‍👧.md:1` `a`", "a name's joiners stay");
+  // A long line is cut around its match, never inside a wide character.
+  const long = handed("a.js", { line: 9, start: 900, text: `${"x".repeat(900)}NEEDLE${"y".repeat(900)}` });
+  assert.equal(long, `\`a.js:9\` \`…${"x".repeat(200)}NEEDLE${"y".repeat(194)}…\``);
+  assert.equal(handed("a.js", { line: 9, start: 0, text: `x${"😀".repeat(900)}` }), `\`a.js:9\` \`x${"😀".repeat(199)} …\``);
   assert.equal(handed("d/".repeat(300), { line: 7, text: "x" }), `\`${"d/".repeat(300)}:7\` \`x\``, "a long path keeps its line number");
   assert.equal(handed("a.js", { line: 4, text: "\t" }), "`a.js:4`");
 });
