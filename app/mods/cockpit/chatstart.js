@@ -29,9 +29,10 @@ export class ChatStart {
     this.home = null;
     // ⏎ pressed while the plan of what was typed was still coming: the start it asked for, once that plan allows it.
     this.waiting = null;
-    // What follows the run once it made something, and whether "Cancel and remove" waits on a yes.
+    // What follows the run once it made something, whether "Cancel and remove" waits on a yes, and whether it is under way.
     this.done = null;
     this.removing = false;
+    this.leaving = false;
   }
 
   /** The agent the start runs: the one picked, else the plan's. */
@@ -58,7 +59,7 @@ export class ChatStart {
    * What the box holds, read on the chat's own clock while it has no agent: a change is planned once typing settles,
    * and a plan that never came back is asked for again.
    */
-  sync(text, cx, now = Date.now()) {
+  sync(text, cx, now = Date.now(), files = this.s.files) {
     if (this.home === null) {
       this.home = "";
       cx.spawn(async (cx) => {
@@ -66,12 +67,14 @@ export class ChatStart {
         cx.notify();
       });
     }
-    // A start over stays on show until something new is typed, or for a minute; one going on keeps the box out of it.
+    // A start over stays on show until something new is typed, or for a minute; one going on keeps the box out of it. One
+    // that failed left its words and files in the box: they are not new.
     const over = this.run && this.run.state !== "running" && now - (this.overAt ?? now) > 60_000;
-    if (this.run && !over && (this.run.state === "running" || !text.trim())) return;
+    if (this.run && !over && (this.run.state === "running" || !(text.trim() || files.length) || (this.run.state === "failed" && !this.differs(text, files)))) return;
     if (this.run) this.reset(cx, false);
-    if (text !== this.s.source) {
-      this.s = edited(this.s, "source", text);
+    // ⏎ asked for the words it was pressed on, not for the ones that took their place while its plan was coming.
+    if (text !== this.s.source) this.waiting = null;
+    if (this.takes(text, files)) {
       // An answer for what was there before is dropped.
       this.asked += 1;
       this.checking = true;
@@ -79,6 +82,29 @@ export class ChatStart {
     } else if ((this.due && now >= this.due) || (!this.checking && this.catalogDue && now >= this.catalogDue) || (!this.plan && !this.checking) || (this.checking && !this.due && now - this.askedAt > 15_000)) {
       this.replan(cx);
     }
+  }
+
+  /** Whether the box's words or files are not the form's. */
+  differs(text, files) {
+    return text !== this.s.source || files.length !== this.s.files.length || files.some((f, i) => f !== this.s.files[i]);
+  }
+
+  /** Puts the box's words and files in the form; false when it holds them already. The box adds to its list in place: a copy is kept. */
+  takes(text, files) {
+    if (!this.differs(text, files)) return false;
+    if (text !== this.s.source) this.s = edited(this.s, "source", text);
+    this.s = edited(this.s, "files", [...files]);
+    return true;
+  }
+
+  /** Whether the run started an agent, which got the words and files: one with no such step brought open work into view. */
+  handed() {
+    return (this.run?.steps ?? []).some((s) => s.id === "agent");
+  }
+
+  /** Whether the target is the agent the last start made, which may not be listed yet; one whose start failed is not coming. */
+  expects(target) {
+    return target === this.followed && this.run?.state !== "failed";
   }
 
   /** Asks the hub for a plan now; an answer to an older request is dropped. */
@@ -152,12 +178,14 @@ export class ChatStart {
    * follow, or with no key once a start that made none (one brought into view) is over; the run stays on show here
    * until its agent has a conversation to draw.
    */
-  start(cx, done, text = null) {
-    // ⏎ says the typing is over: what the box holds is planned at once.
-    if (text !== null && text !== this.s.source && !this.run) {
-      this.s = edited(this.s, "source", text);
-      this.replan(cx);
+  start(cx, done, text = this.s.source, files = this.s.files) {
+    // ⏎ over a start that failed, its words still in the box, is its Retry.
+    if (this.run?.state === "failed" && !this.differs(text, files)) {
+      if (!this.leaving) (this.done = done), (this.followed = false), this.retry(cx);
+      return false;
     }
+    // ⏎ says the typing is over: what the box holds is planned at once.
+    if (!this.run && this.takes(text, files)) this.replan(cx);
     if (this.checking) return (this.waiting = done), false;
     if (!this.ready()) return false;
     const request = this.request();
@@ -187,6 +215,7 @@ export class ChatStart {
     this.sub?.stop();
     this.sub = null;
     this.run = null;
+    this.followed = false;
     this.error = null;
     this.removing = false;
     const { repo, here, agent, model, effort, fast } = this.s;
@@ -221,7 +250,7 @@ export class ChatStart {
   /** Runs the failed step again; a start the hub never recorded, as when it could not be reached, runs again from the box. */
   retry(cx) {
     const id = this.run?.id;
-    if (!id) return;
+    if (!id || this.leaving) return;
     this.error = null;
     this.removing = false;
     this.overAt = null;
@@ -247,8 +276,12 @@ export class ChatStart {
     if (!id || !this.run?.cancel) return;
     if (!sure) return (this.removing = true), cx.notify();
     this.removing = false;
+    this.leaving = true;
     cx.spawn(async (cx) => {
       const r = await hub.act("start", "cancel", [id], cx).catch((e) => ({ error: String(e?.message ?? e) }));
+      this.leaving = false;
+      // Another start was made meanwhile: it stays.
+      if (this.run?.id !== id) return;
       if (r?.error) this.error = String(r.error).replace(/^[a-z_]+: /, "");
       else this.reset(cx);
       cx.notify();
