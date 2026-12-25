@@ -116,6 +116,27 @@ export function parseGit(stdout, query, flags = {}, cap = CAP) {
   return { files: [...files.values()], total, more };
 }
 
+/** The most characters of a matched line handed to the agent. */
+const HANDED = 400;
+
+/** Text on one line in a code span nothing in it can close: line breaks and invisible characters become spaces. */
+function span(text) {
+  const clean = String(text ?? "").replace(/(?:(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}])+/gu, " ").trim();
+  if (!clean) return "";
+  const longest = Math.max(0, ...(clean.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  const pad = longest ? " " : "";
+  return `${fence}${pad}${clean}${pad}${fence}`;
+}
+
+/** A match as the agent reads it, on one line: `path:line`, then the matched line. */
+export function handed(path, m) {
+  const line = String(m.text ?? "");
+  const from = line.length > HANDED ? Math.max(0, m.start - HANDED / 2) : 0;
+  const text = line.slice(from, from + HANDED);
+  return [span(`${path}:${m.line}`), span(`${from ? "…" : ""}${text}${from + HANDED < line.length ? "…" : ""}`)].filter(Boolean).join(" ");
+}
+
 /** The UTF-16 offset where each line of `text` starts. */
 export function lineStarts(text) {
   const out = [0];
