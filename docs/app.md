@@ -1526,7 +1526,8 @@ effects, and only on this machine (refused off loopback):
 - **Pressing again.** A space of the start's label on the same repo plans `focus`; on another repo the new space gets
   `<label> (<repo>)`. A branch already checked out with a space open on it, or a live session cockpit drives in it
   (`session: true`), plans `space`: the run brings it up ("is open already: brought it up"), its key in `made.pane`
-  for the chat that asked, and makes nothing.
+  for the chat that asked, and makes nothing. Nobody is handed the prompt then: the form keeps the words and files that went
+  with it, the dialog stays open, and a toast says nothing was sent.
 
 Actions (`hub.act("start", …)`): `work [request]`, `cancel [id]`, `retry [id]`, `dismiss [id]`; the inbox's rows use
 `start_retry`, `start_cancel` (armed `cancel-start-<id>`) and `start_dismiss`, and open the form on the run itself

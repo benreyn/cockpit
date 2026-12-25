@@ -125,7 +125,7 @@ async function dialog(planFor, given = {}) {
     "gpui-kit": { div: stub() },
     "gpui-base": { h_flex: stub(), v_flex: stub(), InputState, ...multi },
     herdr: {
-      closeOverlay: () => world.dismissed++, openOverlay: () => {}, props: () => (given.place ? { app: "start", ...given } : { overlay: "o1" }), shared: () => null, run: (...a) => world.runs.push(a),
+      closeOverlay: () => world.dismissed++, openOverlay: () => {}, props: () => (given.place ? { app: "start", ...given } : { overlay: "o1" }), shared: () => null, run: (...a) => world.runs.push(a), notify: (n) => (world.told ??= []).push(n),
     },
     "./paste.js": { pasteImage: async () => world.pasted ?? { none: true }, chooseFiles: async () => world.chosen ?? null },
     "./person.js": { take: (_c, key) => key === "mine" },
@@ -336,8 +336,8 @@ test("the tab's form starts through the hub as the dialog's does, and closes no 
   await settle();
   assert.deepEqual(world.acts.map((a) => a.slice(0, 2)), [["start", "work"]]);
   assert.equal(world.acts[0][2][0].text, "Fix the login redirect");
-  world.push({ state: "done", steps: [] });
-  world.push({ state: "done", steps: [] });
+  world.push({ state: "done", steps: [{ id: "agent", state: "done" }] });
+  world.push({ state: "done", steps: [{ id: "agent", state: "done" }] });
   await settle();
   assert.deepEqual(world.runs, []);
   assert.equal(world.dismissed, 0);
@@ -350,7 +350,7 @@ test("a done start leaves the tab a new form, which does not take the keyboard f
   s.start(cx);
   const was = s.s.id;
   world.focused = null;
-  world.push({ state: "done", steps: [] });
+  world.push({ state: "done", steps: [{ id: "agent", state: "done" }] });
   await settle(120);
   assert.deepEqual(world.runs, []);
   assert.notEqual(s.s.id, was);
@@ -450,4 +450,101 @@ test("in the tab's box ↓ is the form's only with one line and something to rea
   assert.doesNotMatch(s.keyContext(), /start_down/);
   s.command("start:type:other words", cx, null);
   assert.equal(s.s.source, "ENG-412\nthe API side");
+});
+
+const openPlan = (request) => ({ ...readyPlan(request), title: "ENG-412 Store and enforce daily quotas", place: "focus" });
+/** What a run that only brought open work into view ends with: no `agent` step, so nobody was handed the prompt. */
+const broughtUp = { state: "done", steps: [{ id: "space", state: "done" }] };
+
+test("work that is open already gets no prompt: the tab keeps the words and files that went with it, and says so", async () => {
+  const { s, type, world, cx } = await dialog(openPlan, { place: "tab" });
+  type("ENG-412 cover the API too");
+  s.attach(cx, ["/tmp/a.png"]);
+  s.pick(cx, "repo", "web");
+  await settle();
+  s.start(cx);
+  const was = s.s.id;
+  world.focused = null;
+  world.push(broughtUp);
+  world.push(broughtUp);
+  await settle(120);
+  assert.notEqual(s.s.id, was, "a new start of the same form");
+  assert.deepEqual([s.started, s.run, s.source.value(), s.s.source, [...s.s.files], s.s.repo], [false, null, "ENG-412 cover the API too", "ENG-412 cover the API too", ["/tmp/a.png"], "web"]);
+  assert.equal(world.focused, null, "the keyboard stays in the space it brought up");
+  assert.equal(world.told?.length, 1, "said once");
+  assert.match(`${world.told[0].title} ${world.told[0].body}`, /ENG-412.* was open already.*Nothing was sent/);
+});
+
+test("the dialog stays open with words nobody was handed, and closes on a ticket's key alone or once an agent has them", async () => {
+  const { s, key, type, world, cx } = await dialog(openPlan);
+  type("ENG-412 cover the API too");
+  await settle();
+  s.start(cx);
+  world.push(broughtUp);
+  assert.equal(key("escape"), true, "Esc before it closes by itself keeps them too");
+  await settle(120);
+  assert.deepEqual([world.dismissed, s.started, s.source.value(), world.focused === s.source], [0, false, "ENG-412 cover the API too", true]);
+  type("ENG-412");
+  await settle();
+  s.start(cx);
+  world.push(broughtUp);
+  await settle(120);
+  assert.deepEqual([world.dismissed, world.told.length], [1, 1], "a key alone loses nothing");
+  const other = await dialog(readyPlan);
+  other.type("ENG-412 cover the API too");
+  await settle();
+  other.s.start(other.cx);
+  other.world.push({ state: "done", steps: [{ id: "space", state: "done" }, { id: "agent", state: "done" }] });
+  await settle(120);
+  assert.deepEqual([other.world.dismissed, other.world.told], [1, undefined]);
+});
+
+test("words a window command typed still wait for a click on Start once they were kept", async () => {
+  const { s, key, world, cx } = await dialog(openPlan, { place: "tab" });
+  s.command("start:type:ENG-412 cover the API too", cx, null);
+  await settle();
+  s.start(cx);
+  world.push(broughtUp);
+  await settle(120);
+  s.source.focus();
+  key("enter");
+  await settle();
+  assert.deepEqual([s.s.source, world.acts.length], ["ENG-412 cover the API too", 1]);
+});
+
+test("Esc before the hub has answered, or while it brings open work up, keeps the words too", async () => {
+  for (const place of ["tab", undefined]) {
+    for (const reported of [null, { ...running, steps: [{ id: "space", state: "running" }] }]) {
+      const { s, key, type, world, cx } = await dialog(openPlan, place ? { place } : {});
+      type("ENG-412 cover the API too");
+      await settle();
+      s.start(cx);
+      if (reported) world.push(reported);
+      assert.equal(key("escape"), true);
+      assert.deepEqual([s.started, s.source.value(), world.dismissed, world.told?.length], [false, "ENG-412 cover the API too", 0, 1], `${place} ${reported?.state}`);
+    }
+  }
+  const { s, key, type, world, cx } = await dialog(openPlan);
+  type("ENG-412 cover the API too");
+  await settle();
+  s.start(cx);
+  world.push({ ...running, steps: [{ id: "agent", state: "running" }] });
+  key("escape");
+  assert.deepEqual([world.dismissed, world.told], [1, undefined], "the run hands them over after all");
+});
+
+test("a file beside a ticket's key, and a prompt of one word, are kept; a key alone is not", async () => {
+  const after = async (planFor, text, files) => {
+    const { s, type, world, cx } = await dialog(planFor, { place: "tab" });
+    type(text);
+    if (files.length) s.attach(cx, files);
+    await settle();
+    s.start(cx);
+    world.push(broughtUp);
+    await settle(120);
+    return [s.s.source, s.s.files.length];
+  };
+  assert.deepEqual(await after(openPlan, "ENG-412", ["/tmp/a.png"]), ["ENG-412", 1]);
+  assert.deepEqual(await after((r) => ({ ...openPlan(r), kind: "prompt" }), "Cleanup", []), ["Cleanup", 0]);
+  assert.deepEqual(await after(openPlan, "ENG-412", []), ["", 0]);
 });

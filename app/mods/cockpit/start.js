@@ -7,7 +7,7 @@
 import { div } from "gpui-kit";
 import * as base from "gpui-base";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { closeOverlay, openOverlay, props, run, shared } from "herdr";
+import { closeOverlay, notify, openOverlay, props, run, shared } from "herdr";
 import * as hub from "./hub.js";
 import { layoutName, readInChat, showPanes } from "./screens.js";
 import { tokens, TEXT, RADIUS, Icon, Spinner, Button, Kbd, TextField, Pills, Picker, Chip, AlertDialog, HubDown, alpha, AgentLogo, openMenu } from "./ui.js";
@@ -56,6 +56,8 @@ export default class Start {
     const given = p ?? props() ?? {};
     this.tab = given.place === "tab";
     this.s = emptyState(given.source ?? "", given.run || undefined);
+    // What a start that handed nobody the prompt leaves, as a start of its own.
+    if (given.kept) this.s = { ...given.kept, id: this.s.id };
     this.closed = false;
     this.plan = null;
     this.checking = !given.run;
@@ -103,7 +105,7 @@ export default class Start {
       this.source.on("paste_other", (_e, cx) => this.attachFrom(cx, "clipboard", false));
     }
     // A window command typed the source (`start:type:`): ⏎ starts nothing until it is emptied; a click on Start does.
-    this.typedOutside = false;
+    this.typedOutside = Boolean(given.outside);
     this.base = field("base", "its default branch");
     this.branch = field("branch", "named after the ticket or the prompt");
     this.model = field("model", "its default");
@@ -127,14 +129,26 @@ export default class Start {
 
   /**
    * Leaves the form: the dialog closes, the tab stays with its form made anew. `done` leaves the keyboard where the
-   * start put it.
+   * start put it. A start that hands nobody its words and files leaves them in the form, the dialog's too, and says so.
    */
   dismiss(cx, done = false) {
-    if (!this.tab) return closeOverlay(props().overlay);
+    const kept = ["running", "done"].includes(this.at()) && this.unsent() ? { kept: this.s, outside: this.typedOutside } : null;
+    if (!this.tab && !kept) return closeOverlay(props().overlay);
     if (this.closed) return;
+    if (kept) notify({ title: `\u201c${this.run?.label || this.run?.title || this.plan?.title || this.s.source}\u201d was open already`, body: "Nothing was sent to it: your words and files are still in the form.", level: "warning" });
     this.sub?.stop();
-    this.init({ place: "tab", behind: done }, cx);
+    this.init({ ...(this.tab ? { place: "tab", behind: done } : {}), ...kept }, cx);
     cx.notify();
+  }
+
+  /**
+   * Whether the start only brings open work into view (its run has no `agent` step; the plan says it until the run shows)
+   * and the form holds more than that work's name: a ticket's key or a PR's URL alone loses nothing.
+   */
+  unsent() {
+    if (this.run ? this.run.steps.some((s) => s.id === "agent") : !["focus", "space"].includes(this.plan?.place)) return false;
+    const words = this.s.source.trim();
+    return this.s.files.length > 0 || (this.plan?.kind === "prompt" ? words !== "" : /\s/.test(words));
   }
 
   /**
