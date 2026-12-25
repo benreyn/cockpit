@@ -96,10 +96,10 @@ export async function openOutside(file, line = null) {
   if (r?.code !== 0) await exec("open", [file]).catch(() => null);
 }
 
-/** Adds text to what the chat's box holds, never sent; copies it in a layout without the chat. Whether the chat took it. */
+/** Shows the chat and adds text to what its box holds, never sent; copies it in a layout without the chat. Whether the chat took it. */
 export function addToChat(text, cx) {
   const chat = layoutName() === "cockpit-chat";
-  if (chat) run(`cockpit.chat:insert:${text} `);
+  if (chat) run(`cockpit.via:chat|chat:insert:${text} `);
   else cx.write_to_clipboard(text);
   return chat;
 }

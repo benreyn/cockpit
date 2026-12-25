@@ -4,7 +4,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { exec, props, openOverlay, closeOverlay, shared, setShared, settings, run } from "herdr";
+import { exec, props, openOverlay, closeOverlay, shared, setShared, settings } from "herdr";
 import { tokens, alpha, TEXT, RADIUS, Icon, Kbd, Badge, Spinner, Overline, ownKey, ownKeystroke } from "./ui.js";
 import { rank, parseQuery, pieces, pushRecent } from "./match.js";
 import { openCode, openOutside, addToChat } from "./code.js";
