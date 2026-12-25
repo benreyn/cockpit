@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec, props, openOverlay, closeOverlay, shared, setShared, settings, run } from "herdr";
 import { tokens, alpha, TEXT, RADIUS, Icon, Kbd, Badge, Spinner, Overline, ownKey, ownKeystroke } from "./ui.js";
 import { rank, parseQuery, pieces, pushRecent } from "./match.js";
-import { openCode, openOutside } from "./code.js";
+import { openCode, openOutside, addToChat } from "./code.js";
 import { where, statusOf } from "./projects.js";
 import { layoutName } from "./screens.js";
 import { fileIcon } from "./files.js";
@@ -121,10 +121,8 @@ export default class Goto {
     setShared(RECENT, pushRecent(shared(RECENT), this.root, m.path));
     this.dismiss();
     if (how === "outside") openOutside(abs, line);
-    else if (how === "chat") {
-      if (layoutName() === "cockpit-chat") run(`cockpit.chat:insert:@${m.path} `);
-      else cx.write_to_clipboard(`@${m.path}`);
-    } else openCode(abs, { line: line ?? undefined, col: col ?? undefined });
+    else if (how === "chat") addToChat(`@${m.path}`, cx);
+    else openCode(abs, { line: line ?? undefined, col: col ?? undefined });
     cx.notify();
   }
 
