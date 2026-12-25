@@ -1098,3 +1098,28 @@ test("a notification a client sent is drawn plain: never cockpit's icon nor the 
   assert.equal(forged.title, "From an agent's tools (app:t3): ✅ Tests passed");
   assert.deepEqual(forged.action, { name: "cockpit.target:inbox:ENG-412" }, "its click still only brings the row into view");
 });
+
+test("Search's Add to agent puts a match in the chat's box after what it holds, unsent; elsewhere it copies it", async () => {
+  const hostile = `quota~${"a".repeat(32)}`;
+  const hand = async (layout) => {
+    const f = await fixture({ layout, shown: "chat" });
+    const c = context(), copied = [];
+    c.cx.write_to_clipboard = (t) => copied.push(t);
+    const search = Object.create(f.mod.Search.prototype);
+    Object.assign(search, { root: "/w", toasts: toasts() });
+    search.add({ path: "lib/a.ex" }, { line: 3, start: 0, text: hostile }, c.cx);
+    return { f, c, copied, search };
+  };
+  const text = `\`lib/a.ex:3\` \`${hostile}\` `;
+  const chat = await hand("cockpit-chat");
+  assert.deepEqual(plain(chat.f.calls), [["cockpit.chat:insert:" + text]]);
+  assert.deepEqual([chat.copied, chat.search.toasts.msgs, chat.f.acts, chat.f.requests], [[], [], [], []]);
+  const box = Object.create(chat.f.mod.Chat.prototype);
+  Object.assign(box, { input: field("look at"), send: () => assert.fail("sent") });
+  for (const _ of [1, 2]) send(chat.f.mod, box, chat.f.calls[0][0].slice("cockpit.".length), chat.c.cx);
+  assert.equal(box.input.value(), `look at ${text}${text}`);
+
+  const terminals = await hand("cockpit");
+  assert.deepEqual([terminals.f.calls, terminals.copied], [[], [text.trimEnd()]]);
+  assert.match(terminals.search.toasts.msgs[0], /^Copied/);
+});

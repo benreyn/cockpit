@@ -616,8 +616,9 @@ write checks first that HEAD has not moved and no `index.lock` is held. Its diff
 `staged`, `unstaged` and `commit` (`commit: <sha>`), limited to `paths`. Search (⌃⌘6, ⌘⇧F switches it with Files)
 runs ripgrep (`git grep` where it is missing) as you type inside a repository, with case, whole words, patterns, globs
 to include and exclude and ignored files; results group by file, a click opens the match in a temporary tab, F4 steps
-through them. Replace all shows every change as a diff first and writes only once confirmed, leaving a match whose file
-moved since; the last replacement can be undone. Review follows the latest repository too, with the same pills.
+through them. A hovered match's Add to agent puts its `path:line` and its text in the chat's box, unsent
+(`chat:insert:`); a layout without the chat copies them instead. Replace all shows every change as a diff first and
+writes only once confirmed, leaving a match whose file moved since; the last replacement can be undone. Review follows the latest repository too, with the same pills.
 
 **The box** carries what the agent may do and which model answers it, both read from the session and set on it:
 `+` for a file, the permission mode, where it is, the model, and send. `/` completes the agent's own commands and

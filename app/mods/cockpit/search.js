@@ -8,9 +8,10 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec, readTextFile, writeTextFile, settings, shared, setShared } from "herdr";
 import * as hub from "./hub.js";
 import { tokens, alpha, TEXT, RADIUS, Icon, Button, Checkbox, Spinner, Empty, CountPill, Hover, Toaster, openMenu } from "./ui.js";
-import { args, gitArgs, parse, parseGit, apply, around, pattern } from "./grep.js";
+import { args, gitArgs, parse, parseGit, apply, around, pattern, handed } from "./grep.js";
 import { previewModel } from "./grep.js";
-import { openCode, openOutside, askTarget } from "./code.js";
+import { openCode, openOutside, askTarget, addToChat } from "./code.js";
+import { layoutName } from "./screens.js";
 import { where, whereKey } from "./projects.js";
 import { fileIcon, SEARCH_IN } from "./files.js";
 import { DiffView } from "./diff.js";
@@ -273,6 +274,11 @@ export default class Search {
     });
   }
 
+  /** One match added to the chat's box, for the person to write around and send; copied where there is no chat. */
+  add(f, m, cx) {
+    if (!addToChat(handed(f.path, m), cx)) this.toasts.push(cx, "Copied: paste it in the agent's terminal", { kind: "success" });
+  }
+
   key(e, cx) {
     const k = e.keystroke;
     if (k === "f4") return this.step(1, cx), true;
@@ -533,6 +539,7 @@ export default class Search {
     if (this.hover.is(id))
       row = row
         .when(Boolean(swapping), (e) => e.child(Button(`${id}-swap`, { icon: "pencil", variant: "ghost", size: "icon-sm", tooltip: "Replace this one", onClick: (_e, cx) => (cx.stop_propagation(), this.preview(cx, { path: f.path, match: m })) })))
+        .child(Button(`${id}-add`, { icon: "message-square", variant: "ghost", size: "icon-sm", tooltip: layoutName() === "cockpit-chat" ? "Add to agent" : "Copy for the agent", onClick: (_e, cx) => (cx.stop_propagation(), this.add(f, m, cx)) }))
         .child(Button(`${id}-x`, { icon: "x", variant: "ghost", size: "icon-sm", tooltip: "Dismiss", onClick: (_e, cx) => (cx.stop_propagation(), this.dismissed.add(key), cx.notify()) }));
     else row = row.child(div().flex_none().text_size(TEXT.xs).font_family(mono()).text_color(k.dim).child(String(m.line)));
     return this.hover.track(row, id);
