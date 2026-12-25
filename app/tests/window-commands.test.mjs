@@ -668,7 +668,7 @@ const SHAPES = {
   panel: ["panel", "nav"], "panel:": ["panel:review", "nav"], "doc:": ["doc:deploy", "nav"], "go:": ["go:inbox", "nav"],
   "via:": ["via:chat|chat:mode", "nav"], pr: ["pr", "nav"], ticket: ["ticket", "nav"],
   resume: ["resume", "allowed"], "link:": ["link:https://acme.example/x", "nav"], "target:": [`target:act:merge:${PR}`, "nav"],
-  update: ["update", "nav"], settings: ["settings", "nav"], "settings:": ["settings:health", "nav"], diagnostics: ["diagnostics", "nav"], usage: ["usage", "nav"], start: ["start", "nav"],
+  update: ["update", "nav"], settings: ["settings", "nav"], "settings:": ["settings:health", "nav"], diagnostics: ["diagnostics", "nav"], usage: ["usage", "nav"], start: ["start", "nav"], "new-task": ["new-task", "nav"],
   kit: ["kit", "nav"], "kit:": ["kit:charts", "nav"], "code:open:": ["code:open:/Users/me/code/api/README.md", "nav"],
   home: ["home", "nav"], "agent-view": ["agent-view", "nav"], sidebar: ["sidebar", "nav"], new: ["new", "nav"],
   terminal: ["terminal", "nav"], session: ["session", "act"], dismiss: ["dismiss", "act"], "dismiss:": ["dismiss:back", "act"],
@@ -710,7 +710,7 @@ const SHAPES = {
   "chat:handover": ["chat:handover", "nav"], "chat:back": ["chat:back", "nav"], "chat:start:type:*": ["chat:start:type:hello", "nav"], "chat:start:send": ["chat:start:send", "act"],
   "chat:merge:*": ["chat:merge:0", "act"], "chat:pr:open": ["chat:pr:open", "nav"], "chat:start:new:*": ["chat:start:new:Fix the login redirect", "nav"],
   "chat:mirror:*": ["chat:mirror:/model", "act"],
-  "start:type:*": ["start:type:ENG-412", "nav"], "palette:type:*": ["palette:type:fork", "act"], "show:go:*": ["show:go:deploy#go", "nav"],
+  "start:type:*": ["start:type:ENG-412", "nav"], "start:pick:*:*:*": ["start:pick:g1:mode:bypassPermissions", "act"], "start:attach:*:file": ["start:attach:g1:file", "act"], "start:attach:*:clipboard": ["start:attach:g1:clipboard", "act"], "palette:type:*": ["palette:type:fork", "act"], "show:go:*": ["show:go:deploy#go", "nav"],
   "show:ask:*": ["show:ask:1:A", "nav"], "show:hide:*": ["show:hide:deploy", "nav"], "review:submit": ["review:submit", "act"],
   "review:open:*": ["review:open:/Users/me/code/api", "nav"], "review:follow:*": ["review:follow:app:t3", "nav"], "review:scope:*": ["review:scope:branch", "nav"],
   "review:branch:*|*": ["review:branch:feat|/Users/me/code/api", "nav"],
@@ -779,7 +779,7 @@ function views(mod, f) {
   Object.assign(show, { name: null, panel: false, handle: focus(), ui: new Map(), toasts: toasts(), view: () => view, first: 0, focus: null, pointed: false, hide() {}, openUrl() {}, copyCsv() {}, askById() {} });
   const start = Object.create(mod.Start.prototype);
   start.s = { id: "g1", source: "", extra: {} };
-  Object.assign(start, { source: field(), plan: { ok: true }, checking: false, started: false, handle: focus(), typedOutside: false, replan() {} });
+  Object.assign(start, { source: field(), plan: { ok: true }, checking: false, started: false, handle: focus(), typedOutside: false, confirm: null, replan() {}, attachFrom: (_cx, what) => f.effects.push(`start attach ${what}`) });
   const review = Object.create(mod.Review.prototype);
   Object.assign(review, { handle: focus(), toasts: toasts(), rows: [t3], model: {}, reviewed: () => "/Users/me/code/api", here: () => "/Users/me/code/api", recipient: () => ({ kind: "agent", row: t3 }),
     submit() { f.effects.push("review submit"); }, openRecipients() {}, setScope() {}, setMode() {}, load() {}, withOpen: (d) => d, focusFacts: () => null });
@@ -824,7 +824,7 @@ function views(mod, f) {
     options: [{ key: "chat.nextSteps", title: "Suggest next prompts", kind: "toggle", value: false }, { key: "agents.pace", title: "Pace of the 7-day limit", kind: "choice", value: "week", choices: [{ value: "week", label: "Whole week" }, { value: "weekdays", label: "Weekdays" }] }],
     saving: new Set(), errors: {}, fields: new Map(), drafts: {}, field: null, hubState: "live", v: null, checking: false });
   const all = { sidebar, home: h, runbook, monitor, routines, inbox, mail, meetings, todo, show, start, review, code, files, git, search, palette, chat, top, update, settings };
-  const armed = () => ({ home: h.confirm, runbook: runbook.confirm, monitor: monitor.confirm, routines: routines.confirm, inbox: inbox.dialog, chat: chat.confirm ?? chat.merging, startTyped: start.started, homeSel: h.sel, picked: runbook.picked.size,
+  const armed = () => ({ home: h.confirm, runbook: runbook.confirm, monitor: monitor.confirm, routines: routines.confirm, inbox: inbox.dialog, chat: chat.confirm ?? chat.merging, startTyped: start.started, startConfirm: start.confirm, homeSel: h.sel, picked: runbook.picked.size,
     options: update.pointed && settings.pointed ? null : "armed", updateStep: update.at });
   return { all, armed };
 }
@@ -836,7 +836,8 @@ function effects(f, since) {
   out.push(...f.acts.slice(since.acts).map((a) => `act ${a.app} ${a.action}`));
   out.push(...f.requests.slice(since.requests).map((r) => `request ${r.app} ${r.action}`));
   out.push(...f.clis.slice(since.clis).filter((a) => !(a[0] === "focus" && a.length === 2 && !/^(herdr-app:)?act:/.test(a[1]) && a[1] !== "update")).map((a) => `cockpit ${a.join(" ")}`));
-  out.push(...f.calls.slice(since.calls).filter(([name]) => !NAV_RUNS.has(name) && !(name.startsWith("cockpit.") && !/~[0-9a-f]{32}$/.test(name))).map(([name]) => `run ${name}`));
+  // A tab holding one of cockpit's views runs nothing; one with a command to run (`argv`) would.
+  out.push(...f.calls.slice(since.calls).filter(([name, args]) => !NAV_RUNS.has(name) && !(name === "tab.new" && args?.mod) && !(name.startsWith("cockpit.") && !/~[0-9a-f]{32}$/.test(name))).map(([name]) => `run ${name}`));
   out.push(...f.sets.slice(since.sets).filter((k) => k === "review.to" || k === "cockpit.queue.for").map((k) => `shared ${k}`));
   return out;
 }
@@ -879,7 +880,7 @@ test("every registered command, sent from outside the window, does nothing but n
       const armed = plain(v.armed());
       // A mode that asks less, named without the chat's own key, goes through its confirm, which only a click answers.
       if (shape === "mode:*:*") armed.chat = null;
-      assert.deepEqual(armed, { home: null, runbook: null, monitor: null, routines: null, inbox: null, chat: null, startTyped: false, homeSel: null, picked: 0, options: null, updateStep: 0 }, `${layout}: \`${sample}\` arms a confirm or picks something`);
+      assert.deepEqual(armed, { home: null, runbook: null, monitor: null, routines: null, inbox: null, chat: null, startTyped: false, startConfirm: null, homeSel: null, picked: 0, options: null, updateStep: 0 }, `${layout}: \`${sample}\` arms a confirm or picks something`);
     }
   }
 });

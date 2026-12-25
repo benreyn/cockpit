@@ -9,8 +9,7 @@ import * as base from "gpui-base";
 
 // A Herdr older than 0.1.15 has no ScrollHandle: the conversation still draws, it just does not follow its own end.
 const ScrollHandle = base.ScrollHandle ?? null;
-import { focused, run, exec, notify, shared, setShared, appHome, home, window as win } from "herdr";
-import * as herdr from "herdr";
+import { focused, run, exec, notify, shared, setShared, appHome, home } from "herdr";
 import * as hub from "./hub.js";
 import { take, testKeys } from "./person.js";
 import { openUrl } from "./hub.js";
@@ -27,11 +26,11 @@ import { ChatStart } from "./chatstart.js";
 import { modelName, pickChips, modeOf, modeChoices, unaskedModes, asksLess, nextMode } from "./picks.js";
 import { statusMark } from "./chat-top.js";
 import { hint, keyText } from "./commands.js";
-import { pasteImage, thumbnail, IMAGE_LINE } from "./paste.js";
+import { pasteImage, chooseFiles, thumbnail, IMAGE_LINE } from "./paste.js";
 import { linkify, imagesIn, pathOf, fileAndLine, expand } from "./textlinks.js";
 import { openCode } from "./code.js";
 import { TOOK, boxTakesBack } from "./browser.js";
-import { tokens, TEXT, RADIUS, Icon, Spinner, Chip, Empty, Card, Button, HubDown, openMenu, AgentLogo, dur, keysIn } from "./ui.js";
+import { tokens, TEXT, RADIUS, Icon, Spinner, Chip, Empty, Card, Button, HubDown, openMenu, Picker, AgentLogo, dur, keysIn } from "./ui.js";
 import { NEXT_KEYS, NextSteps, nextKey, nextShown } from "./next-steps.js";
 
 /** The subject of a start box the palette opened: no agent, the box is Start work. */
@@ -1378,22 +1377,14 @@ export default class Chat {
     });
   }
 
-  /**
-   * Herdr's own file picker chooses the files (0.1.18); an older Herdr goes through osascript, macOS's open panel, and
-   * elsewhere a drop on the box is the way. The clipboard's image is read wherever a tool for it is there.
-   */
+  /** Attaches the files the person chooses (`chooseFiles`), or the clipboard's image, read wherever a tool for it is there. */
   pick(what, cx) {
     if (what === "clipboard") return this.pasteFromClipboard(cx, true);
-    const native = typeof herdr.pickFiles === "function";
-    const mac = win()?.platform === "macos";
-    if (!native && !mac) return notify({ title: "Drop the file on the box", body: "Choosing goes through macOS; a drop works anywhere.", level: "info" });
-    const script = ["try", 'return POSIX path of (choose file with prompt "Send a file to the agent")', "on error", 'return ""', "end try"];
     const subject = this.target;
     cx.spawn(async (cx) => {
       try {
-        const paths = native
-          ? ((await herdr.pickFiles({ prompt: "Attach", multiple: true })) ?? [])
-          : [String((await exec("osascript", script.flatMap((line) => ["-e", line])))?.stdout ?? "").trim()].filter(Boolean);
+        const paths = await chooseFiles();
+        if (!paths) return notify({ title: "Drop the file on the box", body: "Choosing goes through macOS; a drop works anywhere.", level: "info" });
         for (const path of paths) this.attach(path, cx, subject);
       } catch (e) {
         notify({ title: "Could not read that", body: String(e?.message ?? e), level: "warning" });
@@ -3072,28 +3063,8 @@ export default class Chat {
   }
 
   /** A word in the bottom bar that opens a menu: the permission mode, the model. */
-  picker(id, { label, icon, logo, color, tooltip, items }, k) {
-    return h_flex()
-      .id(id)
-      .h(26)
-      .px(7)
-      .gap(5)
-      .flex_none()
-      .items_center()
-      .rounded(RADIUS.md)
-      .cursor_pointer()
-      .text_size(TEXT.sm)
-      .text_color(color ?? k.mutedFg)
-      .hover((s) => s.bg(k.accent))
-      .tooltip(tooltip)
-      .when(Boolean(icon), (e) => e.child(Icon(icon, { size: 14, color: color ?? k.mutedFg })))
-      .when(Boolean(logo), (e) => e.child(AgentLogo(logo, { size: 14, color: color ?? k.mutedFg })))
-      .child(div().child(label))
-      .child(Icon("chevron-down", { size: 13, color: k.dim }))
-      .on_click((_e, cx) => {
-        openMenu(typeof items === "function" ? items() : items, { width: 240 });
-        cx.notify();
-      });
+  picker(id, options, k) {
+    return Picker(id, options, k);
   }
 
   /** The box: what you type, and under it what the agent may do, which model answers, and the way to send it. */

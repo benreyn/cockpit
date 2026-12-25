@@ -362,9 +362,11 @@ fn valid_id(id: &str) -> bool {
 /// Words a slug leaves out, so the ones that say something fit.
 const FILLER: [&str; 12] = ["a", "an", "the", "to", "of", "for", "and", "in", "on", "with", "at", "by"];
 
-/// Up to five words of the text that say something, lowercased, as a branch's or a space's name.
+/// Up to five words of the text that say something, lowercased, as a branch's or a space's name. A line after the
+/// first that is a file's path, as the forms send what is attached, names nothing.
 pub fn slug(words: &str) -> String {
-    let lowered = words.to_lowercase();
+    let said: Vec<&str> = words.lines().enumerate().filter(|(i, l)| *i == 0 || !Path::new(l).is_absolute()).map(|(_, l)| l).collect();
+    let lowered = said.join("\n").to_lowercase();
     let kept: Vec<String> =
         lowered.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty() && !FILLER.contains(w)).take(5).map(str::to_string).collect();
     let mut out = String::new();

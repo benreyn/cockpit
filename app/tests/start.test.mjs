@@ -56,6 +56,12 @@ test("where the form stands, from the plan and the run", () => {
   assert.equal(phase({ ok: true }, { state: "done" }), "done");
 });
 
+test("files go to the hub as lines after the source, so its first word still names a ticket or a PR", () => {
+  const s = edited(emptyState("ENG-412 ", "g5"), "files", ["/tmp/a.png", "/tmp/b c.txt"]);
+  assert.equal(requestOf(s).text, "ENG-412\n/tmp/a.png\n/tmp/b c.txt");
+  assert.equal(requestOf(edited(s, "source", "")).text, "/tmp/a.png\n/tmp/b c.txt");
+});
+
 test("how a source and a step read", () => {
   assert.equal(resolved({ kind: "ticket", title: "ENG-412 Store and enforce daily quotas" }), "Ticket · ENG-412 Store and enforce daily quotas");
   assert.equal(resolved({ kind: "pr", title: "api#2198 Daily quotas" }), "PR · api#2198 Daily quotas");
@@ -83,8 +89,8 @@ test("the options and fixes in the order they are drawn and 1–9 pick them, and
 
 // The dialog itself, its natives stubbed: one window-wide focus, a field told of its focus and blur, and keys handed to
 // Start.key as the root's on_key_down hands them.
-async function dialog(planFor) {
-  const world = { focused: null, acts: [], dismissed: 0 };
+async function dialog(planFor, given = {}) {
+  const world = { focused: null, acts: [], dismissed: 0, runs: [] };
   const focus = (target) => {
     const was = world.focused;
     world.focused = target;
@@ -105,6 +111,8 @@ async function dialog(planFor) {
       return field;
     },
   };
+  // The multi-line box is there for a tab; the dialog has none.
+  const multi = given.place ? { Textarea: { new: () => stub() }, TextareaState: InputState } : {};
   const cx = {
     spawn: (f) => f(cx),
     timer: { after: (ms, fn) => setTimeout(() => fn(cx), Math.min(ms, 20)), every: () => ({ cancel() {} }) },
@@ -115,16 +123,20 @@ async function dialog(planFor) {
   const stub = () => new Proxy(function () {}, { get: () => stub(), apply: () => stub() });
   const imports = {
     "gpui-kit": { div: stub() },
-    "gpui-base": { h_flex: stub(), v_flex: stub(), InputState },
-    herdr: { closeOverlay: () => world.dismissed++, openOverlay: () => {}, props: () => ({ overlay: "o1" }), shared: () => null },
+    "gpui-base": { h_flex: stub(), v_flex: stub(), InputState, ...multi },
+    herdr: {
+      closeOverlay: () => world.dismissed++, openOverlay: () => {}, props: () => (given.place ? { app: "start", ...given } : { overlay: "o1" }), shared: () => null, run: (...a) => world.runs.push(a),
+    },
+    "./paste.js": { pasteImage: async () => world.pasted ?? { none: true }, chooseFiles: async () => world.chosen ?? null },
+    "./person.js": { take: (_c, key) => key === "mine" },
     "./hub.js": {
       install: async () => ({ home: "/home/me" }),
       fetchDetails: async (_n, { request }) => planFor(request),
-      act: async (...a) => (world.acts.push(a), {}),
+      act: async (...a) => (world.acts.push(a), world.answer?.(...a) ?? {}),
       subscribe: (_cx, _opts, onMessage) => ((world.push = (run) => onMessage({ view: "start", value: { run } }, cx)), { stop() {} }),
     },
-    "./screens.js": { readInChat: (...a) => (world.read ??= []).push(a) },
-    "./ui.js": Object.fromEntries(["tokens", "TEXT", "RADIUS", "Icon", "Spinner", "Button", "Kbd", "TextField", "Pills", "AlertDialog", "HubDown", "alpha", "AgentLogo"].map((k) => [k, stub()])),
+    "./screens.js": { readInChat: (...a) => (world.read ??= []).push(a), layoutName: () => "cockpit", showPanes: () => world.runs.push(["showPanes"]) },
+    "./ui.js": Object.fromEntries(["tokens", "TEXT", "RADIUS", "Icon", "Spinner", "Button", "Kbd", "TextField", "Pills", "Picker", "Chip", "AlertDialog", "HubDown", "alpha", "AgentLogo", "openMenu"].map((k) => [k, stub()])),
   };
   const context = createContext({ console, setTimeout, Promise, Date, JSON, Math, String, Number, Boolean, Object, Array, RegExp, Error, Set, Map });
   const mods = new URL("../mods/cockpit/", import.meta.url);
@@ -145,10 +157,10 @@ async function dialog(planFor) {
   const m = await load("start.js");
   await m.evaluate();
   const s = new m.namespace.default("start");
-  s.init({ source: "" }, cx);
+  s.init({ source: "", ...given }, cx);
   const key = (k) => s.key({ keystroke: k, key: k, modifiers: {} }, cx);
   const type = (text) => (s.source.set_value(text), s.set(cx, "source", text));
-  return { s, key, type, world, cx };
+  return { s, key, type, world, cx, mod: m.namespace };
 }
 
 const settle = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -280,6 +292,8 @@ test("Esc is bound in the dialog's own context, from a field too, so the overlay
   assert.deepEqual(JSON.parse(JSON.stringify(world.bound)), [
     { keystroke: "escape", action: "cockpit_start_escape", context: "CockpitStart && start_holds" },
     { keystroke: "escape", action: "cockpit_start_escape", context: "CockpitStart && start_holds > Input" },
+    { keystroke: "enter", action: "cockpit_start_enter", context: "CockpitStart && start_tab && start_holds > Input" },
+    { keystroke: "down", action: "cockpit_start_down", context: "CockpitStart && start_down > Input" },
   ]);
   type("ENG-412");
   await settle();
@@ -301,4 +315,139 @@ test("a second Start on a ticket whose driven session is open brings that sessio
   world.push({ state: "done", steps: [], made: { pane: "claude:1793611000000" } });
   world.push({ state: "done", steps: [], made: { pane: "claude:1793611000000" } });
   assert.deepEqual(world.read, [["claude:1793611000000"]], "read in the chat, once");
+});
+
+const running = { state: "running", steps: [] };
+
+test("New task opens the same form in a tab of its own, in front", async () => {
+  const { world, mod } = await dialog(readyPlan);
+  mod.openTask();
+  assert.deepEqual(JSON.parse(JSON.stringify(world.runs)), [["tab.new", { name: "New task", mod: "cockpit", props: { app: "start", place: "tab" } }], ["showPanes"]]);
+});
+
+test("the tab's form starts through the hub as the dialog's does, and closes no overlay", async () => {
+  const { s, key, type, world } = await dialog(readyPlan, { place: "tab" });
+  type("Fix the login redirect");
+  await settle();
+  s.source.focus();
+  assert.equal(key("escape"), false, "Esc leaves what the box holds");
+  assert.equal(s.s.source, "Fix the login redirect");
+  assert.equal(key("enter"), true);
+  await settle();
+  assert.deepEqual(world.acts.map((a) => a.slice(0, 2)), [["start", "work"]]);
+  assert.equal(world.acts[0][2][0].text, "Fix the login redirect");
+  world.push({ state: "done", steps: [] });
+  world.push({ state: "done", steps: [] });
+  await settle();
+  assert.deepEqual(world.runs, []);
+  assert.equal(world.dismissed, 0);
+});
+
+test("a done start leaves the tab a new form, which does not take the keyboard from the space the start opened", async () => {
+  const { s, type, world, cx } = await dialog(readyPlan, { place: "tab" });
+  type("Fix the login redirect");
+  await settle();
+  s.start(cx);
+  const was = s.s.id;
+  world.focused = null;
+  world.push({ state: "done", steps: [] });
+  await settle(120);
+  assert.deepEqual(world.runs, []);
+  assert.notEqual(s.s.id, was);
+  assert.deepEqual([s.started, s.run, s.s.source, world.focused], [false, null, "", null]);
+});
+
+test("Hide leaves a start going and gives the tab a new form, which its later end does not touch", async () => {
+  const { s, key, type, world, cx } = await dialog(readyPlan, { place: "tab" });
+  type("Fix the login redirect");
+  await settle();
+  s.start(cx);
+  const push = world.push;
+  push(running);
+  assert.equal(key("escape"), true);
+  assert.equal(s.started, false);
+  type("Something else");
+  push({ state: "done", steps: [] });
+  await settle();
+  assert.equal(s.s.source, "Something else");
+  assert.deepEqual([world.runs, world.acts.length], [[], 1]);
+});
+
+test("the box's menus pick only with the person's key and for this form, and what they attach goes with the prompt", async () => {
+  const { s, type, world, cx } = await dialog(readyPlan, { place: "tab" });
+  type("Fix the login redirect");
+  s.command(`start:pick:${s.s.id}:model:acme/large:v2`, cx, null);
+  s.command("start:pick:other:repo:web", cx, "mine");
+  assert.deepEqual([s.s.model, s.s.repo], ["", null]);
+  s.command(`start:pick:${s.s.id}:repo:web:2`, cx, "mine");
+  assert.equal(s.s.repo, "web:2", "a value keeps its colons");
+  world.chosen = ["/tmp/a.png", "/tmp/a.png"];
+  s.command(`start:attach:${s.s.id}:file`, cx, "mine");
+  await settle();
+  assert.equal(requestOf(s.s).text, "Fix the login redirect\n/tmp/a.png");
+  s.command(`start:attach:${s.s.id}:clipboard`, cx, "mine");
+  await settle();
+  assert.equal(s.attachNote, "the clipboard holds no image");
+});
+
+/** A start's hub answers held until the test lets them go. */
+function held(world) {
+  const waiting = [];
+  world.answer = () => new Promise((resolve) => waiting.push(resolve));
+  return (reply) => waiting.shift()(reply);
+}
+
+test("what the hub answers about a start left behind never touches the tab's new form, nor starts its draft", async () => {
+  const { s, key, type, world, cx } = await dialog(readyPlan, { place: "tab" });
+  const answer = held(world);
+  const draft = async (reply) => {
+    assert.equal(key("escape"), true, "Hide");
+    type("Half typed");
+    await settle();
+    answer(reply);
+    await settle();
+    assert.deepEqual([s.s.source, s.run, s.reply, s.started], ["Half typed", null, null, false]);
+  };
+  type("Old task");
+  await settle();
+  s.start(cx);
+  await draft({ error: "timed out" });
+  s.start(cx);
+  answer({ error: "the hub is down" });
+  await settle();
+  s.retry(cx);
+  await draft({ error: "no such start" });
+  s.start(cx);
+  answer({});
+  world.push({ ...running, cancel: true });
+  s.cancel(cx);
+  key("enter");
+  await draft({});
+  assert.deepEqual(world.acts.map((a) => a[1]), ["work", "work", "retry", "work", "cancel"]);
+});
+
+test("each start of a tab that stays brings its own open session up", async () => {
+  const { s, type, world, cx } = await dialog((r) => ({ ...readyPlan(r), place: "focus", session: true }), { place: "tab" });
+  for (const pane of ["claude:1", "claude:2"]) {
+    type("ENG-412");
+    await settle();
+    s.start(cx);
+    world.push({ state: "done", steps: [], made: { pane } });
+    await settle(120);
+  }
+  assert.deepEqual(world.read, [["claude:1"], ["claude:2"]]);
+});
+
+test("in the tab's box ↓ is the form's only with one line and something to reach, and a window command keeps the person's words", async () => {
+  const { s, type, cx } = await dialog(readyPlan, { place: "tab" });
+  s.source.focus();
+  type("ENG-412");
+  assert.doesNotMatch(s.keyContext(), /start_down/, "not while the plan is checked");
+  await settle();
+  assert.match(s.keyContext(), /start_holds start_tab start_down/);
+  type("ENG-412\nthe API side");
+  await settle();
+  assert.doesNotMatch(s.keyContext(), /start_down/);
+  s.command("start:type:other words", cx, null);
+  assert.equal(s.s.source, "ENG-412\nthe API side");
 });
