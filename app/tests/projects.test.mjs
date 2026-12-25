@@ -66,6 +66,96 @@ test("the Git panel shows the shown repository first, and a commit's page from i
   assert.equal(git.webOf("/srv/git/api"), null);
 });
 
+test("History reads the local branches or all of them, keeps the choice, and drops a read made for the other", async () => {
+  const logs = [], kept = [];
+  const git = await load("git.js", {
+    herdr: {
+      exec: (_program, args) => new Promise((done) => logs.push({ args, done: (out) => done({ code: 0, stdout: out }) })),
+      setShared: (...a) => kept.push(a),
+    },
+    "./projects.js": { READ: [] },
+    "./gitlog.js": { parseLog: (out) => [out], lanes: () => ({ rows: [], width: 1 }) },
+  });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, branches: "all", log: null });
+  const work = [];
+  const cx = { spawn: (run) => work.push(run(cx)), notify() {} };
+  const late = g.readLog();
+  g.showBranches("local", cx);
+  assert.ok(logs[0].args.includes("--remotes") && logs[0].args.includes("--tags"));
+  assert.ok(logs[1].args.includes("--branches") && !logs[1].args.includes("--remotes") && !logs[1].args.includes("--tags"));
+  logs[1].done("local");
+  await work[0];
+  logs[0].done("all");
+  await late;
+  assert.deepEqual([...g.log.commits], ["local"], "the read of all branches landed last and is dropped");
+  assert.deepEqual(kept, [["cockpit.git.branches", "local"]]);
+});
+
+test("History's switch asks for the branches clicked, and a new panel starts on the choice kept", async () => {
+  const clicks = new Map();
+  const element = (id) => new Proxy({}, { get: (_t, name) => (...args) => {
+    if (name === "id") return element(args[0]);
+    if (name === "on_click") clicks.set(id, args[0]);
+    if (name === "when" && args[0]) args[1](element(id));
+    return element(id);
+  } });
+  const make = () => element(null);
+  const git = await load("git.js", {
+    herdr: { shared: (key) => (key === "cockpit.git.branches" ? "local" : null), settings: () => ({}) },
+    "gpui-base": { h_flex: make, v_flex: make, VirtualListScrollHandle: { new: () => ({}) } }, "gpui-kit": { div: make },
+    "./ui.js": { TEXT: {}, RADIUS: {}, Hover: class {} }, "./diff.js": { DiffView: class {} },
+  });
+  const g = new git.default();
+  g.refresh = () => {};
+  g.init({}, { timer: { every() {} } });
+  assert.equal(g.branches, "local");
+  const asked = [];
+  g.showBranches = (v) => asked.push(v);
+  g.history({});
+  clicks.get("git-branches-all")();
+  clicks.get("git-branches-local")();
+  assert.deepEqual(asked, ["all", "local"]);
+});
+
+test("a commit picked in History finds its branch among the refs that contain it, the checked-out one first on its tip", async () => {
+  const calls = [];
+  let holders = "holders";
+  const git = await load("git.js", {
+    herdr: { exec: async (_program, args) => (calls.push(args), { code: 0, stdout: args[0] === "for-each-ref" ? holders : "" }) },
+    "./projects.js": { READ: [] },
+    "./gitlog.js": { HOLDER_FORMAT: "fields", branchOf: (out) => (out === "holders" ? "eng-412" : null) },
+  });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, diff: { set() {} }, loadDiff: async () => {}, log: { commits: [{ sha: "a1", refs: [] }, { sha: "b2", refs: [{ name: "eng-413", kind: "head" }] }] } });
+  const work = [];
+  const cx = { spawn: (run) => work.push(run(cx)), notify() {} };
+  g.pickCommit("a1", cx);
+  await work[0];
+  assert.equal(g.commit.branch, "eng-412");
+  assert.deepEqual([...calls.find((a) => a[0] === "for-each-ref")], ["for-each-ref", "--contains", "a1", "--sort=committerdate", "--format=fields", "refs/heads", "refs/remotes"]);
+  g.pickCommit("b2", cx);
+  await work[1];
+  assert.equal(g.commit.branch, "eng-413");
+  holders = "origin's default";
+  g.pickCommit("b2", cx);
+  await work[2];
+  assert.equal(g.commit.branch, null, "nothing to review there, checked out or not");
+});
+
+test("Open in Review shows the Review panel, then asks it for the commit's branch in the repository shown", async () => {
+  const did = [];
+  const git = await load("git.js", { herdr: { run: (c) => did.push(c) }, "./commands.js": { openPanel: (name) => did.push(`panel ${name}`) } });
+  const g = Object.create(git.default.prototype);
+  Object.assign(g, { repos: [{ path: "/w/api" }], picked: null, commit: { sha: "a1", branch: "eng-412" } });
+  let later;
+  g.openInReview({ timer: { after: (_ms, f) => (later = f) } });
+  assert.deepEqual(did, ["panel review"]);
+  g.commit = { sha: "b2", branch: "main" };
+  later();
+  assert.deepEqual(did, ["panel review", "cockpit.review:open:/w/api|eng-412"], "the branch clicked, whatever is picked since");
+});
+
 test("Files opens the folders down to a file, whichever spelling of /tmp it is given, and checks new names", async () => {
   const files = await load("files.js");
   assert.deepEqual([...files.foldersTo("/w/api", "/w/api/lib/acme/quota.ex")], ["/w/api/lib", "/w/api/lib/acme"]);

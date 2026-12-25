@@ -6,15 +6,16 @@
 
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
-import { exec, readTextFile, settings, shared, setShared } from "herdr";
+import { exec, readTextFile, run, settings, shared, setShared } from "herdr";
 import * as hub from "./hub.js";
 import { windowHidden } from "./front.js";
 import { tokens, alpha, TEXT, RADIUS, Icon, Button, Spinner, Empty, Avatar, Hover, Toaster, AlertDialog, Skeleton, Overline, openMenu, followDrag, dragPaths, ownKey, ownKeystroke } from "./ui.js";
 import { Pills } from "./pills.js";
 import { READ, where, whereKey, reposOf } from "./projects.js";
-import { LOG_FORMAT, REF_FORMAT, parseLog, lanes, parseRefs, parseStatus, parseNumstat, hunkPatch, shortAgo, parseStashes, stamp } from "./gitlog.js";
+import { LOG_FORMAT, REF_FORMAT, HOLDER_FORMAT, parseLog, branchOf, lanes, parseRefs, parseStatus, parseNumstat, hunkPatch, shortAgo, parseStashes, stamp } from "./gitlog.js";
 import { DiffView } from "./diff.js";
 import { openCode, openOutside } from "./code.js";
+import { openPanel } from "./commands.js";
 import { openUrl } from "./hub.js";
 import { take } from "./person.js";
 
@@ -25,6 +26,8 @@ const MAX_LANES = 6;
 const EVERY = 2000;
 /** The split between the list and the diff, as a share of the panel's body. */
 const SPLIT = "cockpit.git.split";
+/** Which branches History draws: "local" or "all". */
+const BRANCHES = "cockpit.git.branches";
 const MARK_TONE = { A: "success", "?": "success", D: "destructive", U: "warning", R: "info", M: "info" };
 
 const mono = () => settings().font_family ?? "Menlo";
@@ -58,6 +61,7 @@ export default class Git {
     this.toasts = new Toaster();
     this.scroll = VirtualListScrollHandle.new();
     this.split = shared(SPLIT) ?? 0.45;
+    this.branches = shared(BRANCHES) ?? "all";
     this.every = EVERY;
     this.open = { staged: true, unstaged: true, conflicts: true, branches: true, tags: false, stashes: true };
     this.refresh(cx);
@@ -154,8 +158,11 @@ export default class Git {
     }
   }
 
+  /** The log of the local branches or of every ref; a read is dropped when the choice or the repository changed meanwhile. */
   async readLog() {
-    const r = await this.git(["log", "--branches", "--tags", "--remotes", "HEAD", "--date-order", "-n", "1000", `--format=${LOG_FORMAT}`]);
+    const { root, branches } = this;
+    const r = await this.git(["log", "--branches", ...(branches === "local" ? [] : ["--tags", "--remotes"]), "HEAD", "--date-order", "-n", "1000", `--format=${LOG_FORMAT}`]);
+    if (root !== this.root || branches !== this.branches) return;
     const commits = r.code === 0 ? parseLog(r.stdout) : [];
     const { rows, width } = lanes(commits);
     this.log = { commits, rows, width: Math.min(width, MAX_LANES) };
@@ -368,15 +375,31 @@ export default class Git {
     cx.notify();
   }
 
+  /** Draws the local branches alone in History, or all of them, and keeps the choice. */
+  showBranches(branches, cx) {
+    if (branches === this.branches) return;
+    this.branches = branches;
+    setShared(BRANCHES, branches);
+    this.log = null;
+    cx.spawn(async (cx) => (await this.readLog(), cx.notify()));
+    cx.notify();
+  }
+
   pickCommit(sha, cx) {
     const c = this.log?.commits.find((x) => x.sha === sha);
     if (!c) return;
     this.mode = "history";
-    this.commit = { ...c, path: null, files: null, body: null };
+    this.commit = { ...c, path: null, files: null, body: null, branch: null };
     this.diff.set(null);
     cx.spawn(async (cx) => {
-      const [body, files] = await Promise.all([this.git(["show", "-s", "--format=%b", sha]), this.git(["diff-tree", "--no-commit-id", "-r", "--root", "-m", "--first-parent", "--name-status", sha])]);
+      const [body, files, holders] = await Promise.all([
+        this.git(["show", "-s", "--format=%b", sha]),
+        this.git(["diff-tree", "--no-commit-id", "-r", "--root", "-m", "--first-parent", "--name-status", sha]),
+        this.git(["for-each-ref", "--contains", sha, "--sort=committerdate", `--format=${HOLDER_FORMAT}`, "refs/heads", "refs/remotes"]),
+      ]);
       if (this.commit?.sha !== sha) return;
+      const branch = branchOf(holders.stdout);
+      this.commit.branch = branch && (c.refs.find((r) => r.kind === "head")?.name ?? branch);
       this.commit.body = body.stdout.trim().slice(0, 1200);
       this.commit.files = files.stdout.split("\n").filter(Boolean).map((l) => {
         const [mark, ...rest] = l.split("\t");
@@ -386,6 +409,13 @@ export default class Git {
       cx.notify();
     });
     cx.notify();
+  }
+
+  /** Shows the branch of the commit picked in the Review panel, asked once that view is up: a hidden one hears nothing. */
+  openInReview(cx) {
+    const command = `cockpit.review:open:${this.root}|${this.commit.branch}`;
+    openPanel("review");
+    cx.timer.after(150, () => run(command));
   }
 
   key(e, cx) {
@@ -695,7 +725,15 @@ export default class Git {
       .child(div().w(30).flex_none().text_right().text_size(TEXT.xs).font_family(mono()).text_color(k.dim).child(shortAgo(c.at)));
   }
 
+  /** The graph, under the switch between the local branches and all of them. */
   history(k) {
+    return v_flex()
+      .size_full()
+      .child(h_flex().flex_none().px(8).py(4).child(TabsLike(k, "git-branches", [["local", "Local"], ["all", "All branches"]], this.branches, (v, cx) => this.showBranches(v, cx))))
+      .child(div().flex_1().min_h(0).child(this.graph(k)));
+  }
+
+  graph(k) {
     if (!this.log) return v_flex().p(12).gap(8).children([1, 2, 3, 4].map(() => Skeleton({ h: 18 })));
     if (!this.log.commits.length) return Empty({ icon: "git-commit", title: "No commits yet", description: "The first commit shows here." });
     const pending = this.workFiles().length;
@@ -778,7 +816,16 @@ export default class Git {
           ),
       )
       .when(Boolean(c.body), (e) => e.child(div().text_size(TEXT.xs).font_family(mono()).text_color(k.mutedFg).whitespace_normal().child(c.body)))
-      .child(h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(Avatar(c.author, { size: 16 })).child(`${c.author} · ${shortAgo(c.at)} ago${c.files ? ` · ${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""}`))
+      .child(
+        h_flex()
+          .gap(6)
+          .items_center()
+          .text_size(TEXT.xs)
+          .text_color(k.mutedFg)
+          .child(Avatar(c.author, { size: 16 }))
+          .child(div().flex_1().min_w(0).truncate().child(`${c.author} · ${shortAgo(c.at)} ago${c.files ? ` · ${c.files.length} file${c.files.length === 1 ? "" : "s"}` : ""}`))
+          .when(Boolean(c.branch), (e) => e.child(Button("git-review", { label: "Open in Review", icon: "git-compare", variant: "outline", size: "sm", tooltip: `Review the branch ${c.branch}`, onClick: (_e, cx) => this.openInReview(cx) }))),
+      )
       .when(Boolean(c.files), (e) =>
         e.child(
           h_flex()
