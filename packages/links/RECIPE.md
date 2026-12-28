@@ -26,7 +26,8 @@ A 32px bar on the theme's `chrome` color, 13px UI type, monospace for the branch
 
 - The bar follows the agent in view: the focused pane's terminal, else the agent whose chat is open. A plain shell
   shows the counts alone.
-- Click a chip to open the link in the default browser; hover for the full title (the PR's, the ticket's).
+- Click a chip to open the link where cockpit's `links.open` says (the default browser, or the side browser beside the
+  session); right-click it to choose, or to copy its URL; hover for the full title (the PR's, the ticket's).
 - The CI chip's dot changes color as the run moves; the PR chip says "merged" once it is.
 - `+2` opens a menu of the chips that did not fit.
 - Without cockpit installed (no `cockpit.json` in the Herdr home) the block shows the install panel instead.

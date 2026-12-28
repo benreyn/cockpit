@@ -1,5 +1,6 @@
 // The views this mod draws, by `props.app`: written by scripts/packages.mjs from app/mods/cockpit/views.js.
 
 import Web from "./web.js";
+import Menu from "./menu.js";
 
-export const VIEWS = { "web": Web };
+export const VIEWS = { "web": Web, "menu": Menu };

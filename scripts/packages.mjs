@@ -40,7 +40,8 @@ for (const [file, names] of viewImports) for (const name of names.match(/\w+/g))
 /** The files of one package, as {path: text | Buffer}. */
 function build(name, spec) {
   const files = new Map();
-  const views = spec.apps.map((app) => {
+  // Its menus open as a popup of its own, drawn by its own copy of the menu.
+  const views = [...spec.apps, "menu"].map((app) => {
     const cls = viewEntries.get(app);
     if (!cls) throw new Error(`${name}: ${app} is not a view of views.js`);
     return { app, cls, file: classFile.get(cls) };

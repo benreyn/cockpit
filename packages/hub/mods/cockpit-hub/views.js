@@ -7,5 +7,6 @@ import Routines from "./routines.js";
 import Todo from "./todo.js";
 import Mail from "./mail.js";
 import Meetings from "./meetings.js";
+import Menu from "./menu.js";
 
-export const VIEWS = { "inbox": Inbox, "monitor": Monitor, "runbook": Runbook, "routines": Routines, "todo": Todo, "mail": Mail, "meetings": Meetings };
+export const VIEWS = { "inbox": Inbox, "monitor": Monitor, "runbook": Runbook, "routines": Routines, "todo": Todo, "mail": Mail, "meetings": Meetings, "menu": Menu };
