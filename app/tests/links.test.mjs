@@ -107,6 +107,13 @@ test("the browser package's click brings its block on screen, for the Chromium s
   assert.equal(await terminal.link.handleLink(click("http://localhost:4000/admin")), "handled");
   assert.deepEqual(terminal.ran, [], "terminal-browser opens in a pane of its own");
 
+  const links = await load(files({ sideBrowser: "chromium" }), 0, "macos", { mods: "../../packages/links/mods/cockpit-links/", tree: layout() });
+  assert.equal(await links.link.browseBeside("https://a.test", "t7", JSON.parse(INSTALL)), true);
+  assert.equal(links.ran.length, 3, "a session's link in the links package brings up the browser package's block");
+  const alone = await load(files({ sideBrowser: "chromium" }), 0, "macos", { mods: "../../packages/links/mods/cockpit-links/", tree: { id: "root", type: "row", children: [] } });
+  assert.equal(await alone.link.browseBeside("https://a.test", "t7", JSON.parse(INSTALL)), false);
+  assert.equal(alone.calls.length, 0, "a layout without the block has nowhere to show the page");
+
   const own = await load(files({ links: { open: "side" }, sideBrowser: "chromium" }), 0, "macos", { tree: layout() });
   assert.equal(await own.link.handleLink(click("http://localhost:4000/admin")), "handled");
   assert.deepEqual(own.ran, [], "in cockpit's layouts the sidebar opens the panel");
