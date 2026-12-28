@@ -1,7 +1,7 @@
 // The pages of a session's links (its PRs, ticket, CI, cited pages): a click opens one where `links.open` says, as a
 // Cmd-click in a terminal does, a right click asks where.
 
-import { focused, notify } from "herdr";
+import { focused, notify, run, shared } from "herdr";
 import * as hub from "./hub.js";
 import { browseBeside, sideInstall } from "./link.js";
 import { openMenu } from "./ui.js";
@@ -23,21 +23,37 @@ export async function openPage(url, how = null) {
   await hub.openUrl(url);
 }
 
+/**
+ * What other mods open a page with, theirs to add to the shared list: `{label, icon, pattern, command}`, `icon` one of
+ * cockpit's, for the URLs `pattern` matches. Picked, `command` (`<mod>.<name>`) runs with `:<url>` after it.
+ */
+const EXTRA = "cockpit.links.menu";
+const extras = (url) =>
+  (shared(EXTRA) ?? []).filter((i) => {
+    try {
+      return /^[\w-]+\.[\w-]+$/.test(i.command) && new RegExp(i.pattern).test(url);
+    } catch {
+      return false;
+    }
+  });
+
 /** Where to open a page, or its URL to copy. */
 export const pageMenu = (url) =>
   openMenu([
     { label: "Open in Herdr", icon: "globe", command: `link:side:${url}` },
     { label: "Open in default browser", icon: "external", command: `link:browser:${url}` },
+    ...extras(url).map((i) => ({ label: i.label, icon: i.icon, command: `link:${i.command}:${url}` })),
     "separator",
     { label: "Copy URL", icon: "copy", command: `link:copy:${url}` },
   ]);
 
 /** Runs `link:[<how>:]<url>`, a web page only: `open` given a file or an app would run it. */
 export function linkCommand(arg, cx) {
-  const [, how = null, url] = /^(?:(side|browser|copy|menu):)?(https?:\/\/.*)$/i.exec(arg) ?? [];
+  const [, how = null, url] = /^(?:(side|browser|copy|menu|[\w-]+\.[\w-]+):)?(https?:\/\/.*)$/i.exec(arg) ?? [];
   if (!url) return;
   if (how === "copy") cx.write_to_clipboard(url);
   else if (how === "menu") pageMenu(url);
+  else if (how?.includes(".")) extras(url).some((i) => i.command === how) && run(`${how}:${url}`);
   else cx.spawn(async () => openPage(url, how));
 }
 

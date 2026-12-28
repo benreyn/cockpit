@@ -8,12 +8,12 @@ const PR = "https://github.com/acme/api/pull/7";
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 /** pages.js on stubbed natives: `open` is links.open, `code` how `cockpit browse` ends, `machine` a remote desk's. */
-async function load({ open, code = 0, terminal = "t7", machine } = {}) {
-  const seen = { browsed: [], external: [], menus: [], notes: [], copied: [] };
+async function load({ open, code = 0, terminal = "t7", machine, extra } = {}) {
+  const seen = { ran: [], browsed: [], external: [], menus: [], notes: [], copied: [] };
   const files = { "/herdr/cockpit.json": JSON.stringify({ bin: "/bin/cockpit", home: "/home/me", machine }), "/home/me/.config/cockpit/config.json": JSON.stringify({ links: { open } }) };
   const stubs = {
     herdr: {
-      appHome: () => "/herdr", window: () => ({ platform: "macos" }), readTextFile: async (path) => files[path] ?? null, layout: () => null, run: () => null,
+      appHome: () => "/herdr", window: () => ({ platform: "macos" }), readTextFile: async (path) => files[path] ?? null, layout: () => null, run: (c) => seen.ran.push(c), shared: (k) => (k === "cockpit.links.menu" ? extra : undefined),
       focused: () => ({ terminal }), notify: (n) => seen.notes.push(n.title), exec: async (_cmd, args) => (seen.browsed.push([args.find((a) => a.startsWith("HC_TERMINAL_ID")), args.at(-1)]), { code }),
     },
     "./hub.js": { openUrl: async (url) => seen.external.push(url) },
@@ -66,6 +66,20 @@ test("a right click offers Herdr, the default browser and the URL, whatever link
   refused.linkCommand(`side:${PR}`, refused.cx);
   await refused.settle();
   assert.deepEqual([refused.seen.external, refused.seen.notes], [[PR], ["Opened in your browser"]], "asked for and refused: said");
+});
+
+test("another mod's way to open a page is offered for the pages it names, and only a listed one runs", async () => {
+  const extra = [{ label: "Open in Desk", icon: "git-pull-request", pattern: "/pull/\\d+", command: "desk.pr" }, { label: "Bad", pattern: "(", command: "bad.one" }, { label: "Odd", pattern: ".", command: "app.quit:now" }];
+  const f = await load({ extra });
+  f.linkClicks({ items: [{ url: PR }] }).onRightClick();
+  f.linkClicks({ items: [{ url: "https://ci.test/1" }] }).onRightClick();
+  const labels = plain(f.seen.menus).map((m) => m.map((i) => i.label ?? i));
+  assert.deepEqual(labels, [["Open in Herdr", "Open in default browser", "Open in Desk", "separator", "Copy URL"], ["Open in Herdr", "Open in default browser", "separator", "Copy URL"]]);
+  f.linkCommand(f.seen.menus[0][2].command.slice("link:".length), f.cx);
+  f.linkCommand(`app.quit:${PR}`, f.cx);
+  f.linkCommand("desk.pr:https://ci.test/1", f.cx);
+  await f.settle();
+  assert.deepEqual([f.seen.ran, f.seen.browsed, f.seen.external], [[`desk.pr:${PR}`], [], []]);
 });
 
 test("a group of several lists them; a right click asks where for the one picked", async () => {
