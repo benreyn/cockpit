@@ -183,7 +183,7 @@ test("a group of several links is one button with its count, opening a menu of t
   assert.equal(f.overlays.length, 1);
   assert.deepEqual(
     // The menu keys each command with the person's own suffix (person.js); the command itself is what the test reads.
-    f.overlays[0].props.items.map((it) => [it.label, it.command.replace(/~[0-9a-f]+$/, "")]),
+    [...f.overlays[0].props.items].map((it) => [it.label, it.command.replace(/~[0-9a-f]+$/, "")]),
     [["GitHub · #2198 · Daily quotas", "link:https://github.com/acme/api/pull/2198"], ["GitHub · #2201", "link:https://github.com/acme/api/pull/2201"]],
   );
 });

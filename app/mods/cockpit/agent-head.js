@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, focused, props, setShared, closeOverlay, notify } from "herdr";
 import * as hub from "./hub.js";
+import { linkClicks } from "./pages.js";
 import { sharing } from "./feed.js";
 import { fleet, goToAgent, agentAct } from "./fleet.js";
 import { hint, keyFor, keyText, available } from "./commands.js";
@@ -135,12 +136,14 @@ export default class AgentHead {
         (a.row?.links ?? [])
           .filter((g) => g.kind === "ticket" || g.kind === "pr")
           .map((g, i) => {
-            // A group's chip opens its first item (the row's own PR or ticket) and counts the rest.
+            // A group's chip lists its links; beside Home or over the chat it opens the first.
             const items = g.items ?? [g];
             const first = items[0] ?? {};
             const label = items.length > 1 ? `${g.label ?? g.name} · ${items.length}` : (g.label ?? g.name);
             const tip = items.length > 1 ? `${g.name} · ${items.length}` : first.detail ? `${g.name} · ${first.detail}` : g.name;
-            return Chip(label, { id: `head-${g.kind}-${i}`, icon: g.icon, tooltip: hint(tip, g.kind === "pr" ? "cockpit.pr" : "cockpit.ticket"), onClick: (_e, cx) => cx.spawn(async () => hub.openUrl(first.url)) });
+            // Beside Home or over the chat, the session in front is another one: its side browser is not this agent's.
+            const { onClick, onRightClick } = this.place === "work" ? linkClicks(g) : { onClick: (_e, cx) => cx.spawn(async () => hub.openUrl(first.url)) };
+            return Chip(label, { id: `head-${g.kind}-${i}`, icon: g.icon, tooltip: hint(tip, g.kind === "pr" ? "cockpit.pr" : "cockpit.ticket"), onClick }).on_mouse_down("right", () => onRightClick?.());
           }),
       )
       .child(div().flex_1())

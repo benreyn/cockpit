@@ -370,9 +370,9 @@ pub const ALL: &[Setting] = &[
         choice(
             "links.open",
             "Apps",
-            "Links clicked in a terminal",
-            "Where a Cmd-click (Ctrl-click) on a web link in a Herdr app terminal opens it: your browser, or the side browser \
-             beside that terminal.",
+            "Links clicked in a session",
+            "Where a Cmd-click (Ctrl-click) on a web link in a Herdr app terminal, or a click on one of a session's links, \
+             opens it: your browser, or the side browser beside that terminal.",
             "browser",
             &[("browser", "Your browser"), ("side", "The side browser")],
         ),

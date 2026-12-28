@@ -19,6 +19,23 @@ export function browseArgs(click, install, home = appHome()) {
   return [`HOME=${install.home}`, `HERDR_APP_HOME=${home}`, "COCKPIT_FRONTEND=app", `HC_TERMINAL_ID=${click.source.terminal}`, ...vars, install.bin, "browse", click.link.url];
 }
 
+/** Opens a page in the side browser beside a terminal; false when it did not. */
+export async function browseBeside(url, terminal, install) {
+  const args = browseArgs({ link: { url }, source: { terminal } }, install);
+  const env = args.slice(0, -3);
+  const r = await (win()?.platform === "windows"
+    ? exec(install.bin, [...env.flatMap((v) => ["--env", v]), "browse", url], { timeout: 25_000 })
+    : exec("env", args, { timeout: 25_000 })).catch(() => null);
+  return r?.code === 0;
+}
+
+/** The install to browse with when links open on the side (`links.open`, or `asked` for this one), else null. */
+export async function sideInstall(asked = false) {
+  const install = await installOf();
+  if (!install?.bin || install.machine) return null;
+  return asked || optionOf(await readConfig(install), "links.open", "browser") === "side" ? install : null;
+}
+
 export async function handleLink(click) {
   const install = await installOf();
   const config = await readConfig(install);
@@ -29,10 +46,5 @@ export async function handleLink(click) {
       revealSlot();
     } catch {}
   }
-  const args = browseArgs(click, install);
-  const env = args.slice(0, -3);
-  const r = await (win()?.platform === "windows"
-    ? exec(install.bin, [...env.flatMap((v) => ["--env", v]), "browse", click.link.url], { timeout: 25_000 })
-    : exec("env", args, { timeout: 25_000 })).catch(() => null);
-  return r?.code === 0 ? "handled" : "pass";
+  return (await browseBeside(click.link.url, click.source.terminal, install)) ? "handled" : "pass";
 }

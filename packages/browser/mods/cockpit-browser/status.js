@@ -12,6 +12,7 @@ import { fleet, counts } from "./fleet.js";
 import { show, agentInView } from "./screens.js";
 import { runCommand, togglePanel, hint, lend, settle } from "./commands.js";
 import { tokens, TEXT, RADIUS, Icon, Spinner, Mono, openMenu } from "./ui.js";
+import { linkClicks, listPages } from "./pages.js";
 
 // The agents, Home and queue views, followed once per window whichever copies ask (feed.js).
 const following = sharing(hub.subscribe);
@@ -90,11 +91,12 @@ export default class Status {
     const lost = this.home?.lost?.length ?? 0;
     const ready = board.ready;
 
-    const item = (id, el, { onClick, tooltip, button = false } = {}) => {
+    const item = (id, el, { onClick, onRightClick, tooltip, button = false } = {}) => {
       let e = h_flex().id(id).h(26).px(8).gap(6).flex_none().items_center().rounded(RADIUS.md).text_size(TEXT.sm).text_color(k.mutedFg);
       // The agent's links and documents read as buttons: filled and outlined, apart from the plain facts around them.
       if (button) e = e.h(24).px(10).bg(k.muted).border_1().border_color(k.border).text_color(k.foreground);
       if (onClick) e = e.cursor_pointer().hover((s) => s.bg(k.accent).text_color(k.foreground)).on_click((ev, cx) => onClick(ev, cx));
+      if (onRightClick) e = e.on_mouse_down("right", () => onRightClick());
       if (tooltip) e = e.tooltip(tooltip);
       return e.children(Array.isArray(el) ? el : [el]);
     };
@@ -118,7 +120,6 @@ export default class Status {
     // The branch and links of the agent in view on the right, always in the hub's order (PRs, ticket, CI, deploy, cited pages);
     // past the room left, the rest in a "+N" menu. Documents come last.
     const right = [];
-    const open = (url) => (url ? (_e, cx) => cx.spawn(async () => hub.openUrl(url)) : undefined);
     if (me) {
       const ch = me.changes ?? {};
       // The branch only says where the agent works (its PR is a link of its own); it gives way first when room runs out.
@@ -128,8 +129,6 @@ export default class Status {
       // Each link is a group of one kind (its PRs, its tickets, the Slack threads it cites); one of several reads `Name · N`.
       const links = (me.row?.links ?? []).map((g) => ({ ...g, items: g.items ?? [g] })).filter((g) => g.items.length);
       const caption = (g) => (g.items.length > 1 ? `${g.label ?? g.name} · ${g.items.length}` : (g.label ?? g.name));
-      const entries = (g) => g.items.map((it) => ({ label: [g.name, it.detail || it.title].filter(Boolean).join(" · "), icon: g.icon || "link", command: `link:${it.url}` }));
-      const click = (g) => (g.items.length > 1 ? () => openMenu(entries(g), { width: 320 }) : open(g.items[0].url));
       // As many links as the bar has room for beside the counts, the branch and the documents, by their labels' width.
       const docsCount = me.row?.documents?.length ?? 0;
       let budget = w - 440 - 140 - (w >= 900 ? 110 : 0) - (docsCount ? (w >= 800 ? 150 : 60) : 0);
@@ -141,7 +140,7 @@ export default class Status {
         const first = g.items[0];
         const mark = g.kind === "ci" ? dot(ciColor(first.state), first.state === "running") : Icon(g.icon || "link", { size: 14 });
         const tooltip = g.items.length > 1 ? `${g.name} · ${g.items.length}` : first.detail ? `${g.name} · ${first.detail}` : g.name;
-        right.push(item(`st-link-${i}`, [mark, div().child(caption(g))], { tooltip, onClick: click(g), button: true }));
+        right.push(item(`st-link-${i}`, [mark, div().child(caption(g))], { tooltip, ...linkClicks(g), button: true }));
       });
       const rest = links.slice(shown.length);
       if (rest.length)
@@ -149,7 +148,8 @@ export default class Status {
           item("st-links-more", [div().child(`+${rest.length}`)], {
             tooltip: rest.map(caption).join(", "),
             button: true,
-            onClick: () => openMenu(rest.flatMap(entries), { width: 320 }),
+            onClick: () => listPages(rest),
+            onRightClick: () => listPages(rest, "menu:"),
           }),
         );
     }

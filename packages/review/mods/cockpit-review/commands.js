@@ -15,6 +15,7 @@ import { openUsage } from "./usage.js";
 import { openStart } from "./start.js";
 import { keyed, take } from "./person.js";
 import { openMenu } from "./ui.js";
+import { openPage, linkCommand } from "./pages.js";
 import { undoToast } from "./agentsui.js";
 import { projectPanels } from "./projects.js";
 import { MOD } from "./mod.js";
@@ -402,7 +403,7 @@ const next = (stage) => (_arg, cx, ctx) =>
 const openLink = (pick) => (_arg, cx, ctx) =>
   withAgents(cx, ctx, (list, cx) => {
     const url = pick(current(list));
-    if (url) cx.spawn(async () => hub.openUrl(url));
+    if (url) cx.spawn(async () => openPage(url));
   });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -555,8 +556,7 @@ const WINDOW = {
   pr: openLink((me) => me?.pr?.url),
   ticket: openLink((me) => me?.ticketUrl),
   resume: (_a, cx) => cx.spawn(async () => hub.act("home", "resume", [])),
-  // A web page only: `open` given a file or an app would run it.
-  "link:": (url, cx) => /^https?:\/\//.test(url) && cx.spawn(async () => hub.openUrl(url)),
+  "link:": linkCommand,
   // A notification's row, a URL or a space: it only ever navigates (notify.js).
   "target:": (target, cx) => follow(target, cx),
   update: (_a, _cx, ctx) => openUpdate({ person: ctx.person }),
