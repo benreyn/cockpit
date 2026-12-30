@@ -13,6 +13,7 @@ import { focused, run, exec, notify, shared, setShared, appHome, home } from "he
 import * as hub from "./hub.js";
 import { take, testKeys } from "./person.js";
 import { openUrl } from "./hub.js";
+import { linkClicks } from "./pages.js";
 import { openPanel } from "./status.js";
 import { AgentsModel, PlanCard, QuestionCard, DialogCard, UndoRow, oneTimeKey, pendView } from "./agentsui.js";
 import { inFront, windowHidden } from "./front.js";
@@ -2864,6 +2865,7 @@ export default class Chat {
       const items = g.items ?? [g];
       const first = items[0] ?? {};
       const several = items.length > 1;
+      const clicks = linkClicks(g);
       const el = h_flex()
         .id(`chat-link-${i}`)
         .h(24)
@@ -2877,11 +2879,11 @@ export default class Chat {
         .text_color(k.mutedFg)
         .hover((s) => s.bg(k.accent).text_color(k.foreground))
         .tooltip(several ? `${g.name} · ${items.length}` : [g.name, first.detail].filter(Boolean).join(" · ") || first.url)
-        .on_click((_e, cx) => {
-          if (several) openMenu(items.map((it) => ({ label: [g.name, it.detail || it.title].filter(Boolean).join(" · "), icon: g.icon, command: `link:${it.url}` })), { width: 320 });
-          else openUrl(first.url);
+        .on_click((e, cx) => {
+          clicks.onClick?.(e, cx);
           cx.notify();
         })
+        .on_mouse_down("right", () => clicks.onRightClick?.())
         .child(Icon(g.icon || "link", { size: 14 }));
       return several ? el.child(div().child(String(items.length))) : el;
     };

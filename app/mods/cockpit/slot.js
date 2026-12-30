@@ -5,6 +5,9 @@
 import { layout, run } from "herdr";
 import { MOD, APP } from "./mod.js";
 
+/** The browser package's mod: a copy of it by its own name, the other packages by the one it ships with. */
+const BROWSER = APP === "web" ? MOD : "cockpit-browser";
+
 /** The slot's id in cockpit's layouts. */
 export const WEB = "web";
 
@@ -13,7 +16,7 @@ export const WIDTH = 640;
 
 /** The nodes from the layout's root down to the slot, or none when the layout has no slot. */
 export function slotPath(tree = layout()) {
-  return pathTo(tree, APP ? (node) => node.content?.mod === MOD : (node) => node.id === WEB);
+  return pathTo(tree, APP ? (node) => node.content?.mod === BROWSER : (node) => node.id === WEB);
 }
 
 function pathTo(node, isSlot) {
