@@ -111,6 +111,21 @@ export function parseRefs(stdout) {
   return out;
 }
 
+/** `for-each-ref --contains <sha> --sort=committerdate --format=HOLDER_FORMAT` fields. */
+export const HOLDER_FORMAT = "%(refname)%1f%(symref:short)";
+
+/**
+ * The branch to review a commit on, among the refs that contain it, the oldest tip first: another remote's default
+ * branch, else a local main or master, else the local branch that ends soonest after it, else the remote one. Null when
+ * no branch has it, or origin's default has: branches are reviewed against that one, so the commit shows on none.
+ */
+export function branchOf(stdout) {
+  const refs = String(stdout ?? "").split("\n").filter(Boolean).map((l) => l.split(US));
+  if (refs.some(([ref]) => /^refs\/remotes\/origin\/(HEAD|main|master)$/.test(ref))) return null;
+  const names = refs.map(([ref]) => ref.replace(/^refs\/(heads|remotes)\//, ""));
+  return refs.find(([, symref]) => symref)?.[1] ?? names.find((n) => n === "main" || n === "master") ?? names[refs.findIndex(([ref]) => ref.startsWith("refs/heads/"))] ?? names[0] ?? null;
+}
+
 /**
  * `git status --porcelain=v2 --branch -z` read into {branch, upstream, ahead, behind, staged, unstaged, conflicts}: each
  * file {path, from, mark}, `mark` one letter (M, A, D, R, U, ?).

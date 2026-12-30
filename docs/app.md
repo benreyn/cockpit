@@ -191,7 +191,7 @@ Desktop checks: `node --experimental-vm-modules --test app/tests/*.test.mjs`.
   while its layout (or a copy of it, such as `cockpit-chat-copy`) is shown. Both layouts: `palette`, `keys`,
   `recap[:<tab>]`, `next-waiting`, `next:blocked|done`, `panel[:<child>]`, `doc:<name>`, `go:<screen>` (a screen the
   layout has, or `work`: where you deal with an agent), `via:<screen>|<command>` (shows that screen, then hands its
-  view the command), `pr`, `ticket`, `resume`, `link:<url>`, `target:<row>`, `update`, `kit[:<tab>]`,
+  view the command), `pr`, `ticket`, `resume`, `link:<url>`, `target:<row>`, `update`, `start`, `new-task`, `kit[:<tab>]`,
   `code:open:<path>`; Cockpit only `home` and `agent-view`; Cockpit Chat only `sidebar`, `new`, `terminal` (⌃`: the
   chat's subject in a terminal; for a driven session, the chat's question before it is handed over to one) and
   `session` (⌘⌥N: a session cockpit drives, opened in the chat). `via:chat|chat:open:<key>` pins the chat's subject
@@ -609,15 +609,19 @@ duplicates (each refusing to overwrite) and trashes files (Finder's Trash, or th
 repository at a time (pills switch between them): Work lists the conflicts, the staged and the unstaged files with
 their line counts, stages and unstages a file (hover `+`/`−`) or a hunk (a click on its header in the diff below, `git
 apply --cached [-R]` of `gitlog.js`'s `hunkPatch`), sets a file aside in a stash of its own, and commits what is staged
-(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6) with their refs,
-author and age, a commit's message, files and diff under it; Refs lists branches, remotes, tags and stashes (apply,
+(everything when nothing is); History draws the branches as lanes (`gitlog.js`'s `lanes`, at most 6), the local ones or
+all of them (a switch, kept in shared `cockpit.git.branches`), with their refs, author and age, a commit's message,
+files and diff under it, and Open in Review, which shows the branch the commit is on (`gitlog.js`'s `branchOf`) in the
+Review panel, unless origin's default branch has the commit; Refs lists branches, remotes, tags and stashes (apply,
 pop, drop). Fetch, pull `--ff-only` and push sit in the header; nothing merges, rebases, resets or forces, and every
 write checks first that HEAD has not moved and no `index.lock` is held. Its diffs are the review view's with the scopes
 `staged`, `unstaged` and `commit` (`commit: <sha>`), limited to `paths`. Search (⌃⌘6, ⌘⇧F switches it with Files)
 runs ripgrep (`git grep` where it is missing) as you type inside a repository, with case, whole words, patterns, globs
 to include and exclude and ignored files; results group by file, a click opens the match in a temporary tab, F4 steps
-through them. Replace all shows every change as a diff first and writes only once confirmed, leaving a match whose file
-moved since; the last replacement can be undone. Review follows the latest repository too, with the same pills.
+through them. A hovered match's Add to agent puts its `path:line` and its text in the chat's box, unsent
+(`chat:insert:`); a layout without the chat copies them instead. Replace all shows every change as a diff first and
+writes only once confirmed, leaving a match whose file moved since; the last replacement can be undone. Review follows
+the latest repository too, with the same pills.
 
 **The box** carries what the agent may do and which model answers it, both read from the session and set on it:
 `+` for a file, the permission mode, where it is, the model, and send. `/` completes the agent's own commands and
@@ -1466,7 +1470,7 @@ made safe and run by a script beside it; when it cannot be written, the action f
 
 A prompt, a ticket or a PR becomes a worktree, a space and an agent. Home's New agent (`n`), the inbox's Start on a
 row, the palette's "Start work…" and its `start-work` entry when nothing matches open the dialog (`openStart(source)`, or `openStart({run})` on a start that runs
-or failed); Cockpit Chat's empty box is the same form (see the reading layout); the TUI opens it from the inbox's `n`
+or failed); New task (`cockpit.new-task`) opens the same form in an empty tab (below); Cockpit Chat's empty box is the same form (see the reading layout); the TUI opens it from the inbox's `n`
 and from `prefix+shift+s` (`cockpit start-work [source]`). The hub plans it again as the form changes, without side
 effects, and only on this machine (refused off loopback):
 
@@ -1494,6 +1498,11 @@ effects, and only on this machine (refused off loopback):
  "choices": {"repos": ["api", "web"], "agents": [{"id", "name", "icon", "installed", "models", "modes": [{"id", "label", "icon", "loud", "unasked", …}] /* the offered ones of `picks.modes`, for an agent whose row takes a mode */, "drives", "picks", "accounts": [{"dir", "name", "default"}] /* with several accounts, for an agent whose row has `account_env` */}], "agent", "repo", "mode"}}
 ```
 
+- **In a tab.** `openTask()` runs `tab.new` with the `start` view alone in it (`props.place: "tab"`), drawn as a page: the
+  prompt box in the middle (⏎ starts, ⇧⏎ is a new line), with the files, the agent, its account, model, effort, speed and
+  mode as chips inside it, and the repo, worktree, base and branch rows under it, then the plan. Its state, plan and
+  actions are the dialog's. Files (chosen, dropped, or the clipboard's image) go as paths, one a line after the source.
+  Once its start is done, hidden or left failed, the tab stays with a new form.
 - **Source.** A PR by its URL; a ticket the inbox or `tickets.keys` knows by its key or URL, or one the tracker
   confirms; anything else is a prompt. A ticket or a PR offers "Use as a prompt". A PR the inbox does not say is a
   fork's or not is asked of GitHub.
@@ -1520,7 +1529,8 @@ effects, and only on this machine (refused off loopback):
 - **Pressing again.** A space of the start's label on the same repo plans `focus`; on another repo the new space gets
   `<label> (<repo>)`. A branch already checked out with a space open on it, or a live session cockpit drives in it
   (`session: true`), plans `space`: the run brings it up ("is open already: brought it up"), its key in `made.pane`
-  for the chat that asked, and makes nothing.
+  for the chat that asked, and makes nothing. Nobody is handed the prompt then: the form keeps the words and files that went
+  with it, the dialog stays open, and a toast says nothing was sent.
 
 Actions (`hub.act("start", …)`): `work [request]`, `cancel [id]`, `retry [id]`, `dismiss [id]`; the inbox's rows use
 `start_retry`, `start_cancel` (armed `cancel-start-<id>`) and `start_dismiss`, and open the form on the run itself
@@ -1899,8 +1909,8 @@ stretch of skips: it keeps the first skip's id).
   walkthrough place of its own, `<scope>@<branch>`). The footer's To button (⇧T) picks who gets it among the
   agents view's rows working in the repo (driven ones included) or a new agent, which `start work` opens in the repo's
   checkout (`{source: "prompt", text: <prompt>, repo, worktree: "here", dirty: true}`); the choice is kept per repo in
-  shared `review.to`. Commands `cockpit.review:open:<path>` reviews that folder; `review:scope:<s>`,
-  `review:mode:diff|walk`, `review:submit`, `review:to` (the menu), `review:to:<handle|new>`, `review:branch` (the
+  shared `review.to`. Commands `cockpit.review:open:<path>` reviews that folder, `review:open:<path>|<branch>` what that
+  branch adds there; `review:scope:<s>`, `review:mode:diff|walk`, `review:submit`, `review:to` (the menu), `review:to:<handle|new>`, `review:branch` (the
   menu), `review:branch:<name>|<repo>` (taken by the copy reviewing that repo), `review:follow:<handle>`
   (empty: the focus again).
   The herdr TUI's review space (`cockpit review`, `prefix+shift+c`) reads the same scopes with `review::read` and

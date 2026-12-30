@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseLog, refsOf, lanes, parseRefs, parseStatus, parseNumstat, splitPatch, hunkPatch, shortAgo, initials, stamp, parseStashes } from "../mods/cockpit/gitlog.js";
+import { parseLog, refsOf, branchOf, lanes, parseRefs, parseStatus, parseNumstat, splitPatch, hunkPatch, shortAgo, initials, stamp, parseStashes } from "../mods/cockpit/gitlog.js";
 
 const US = "\x1f";
 const RS = "\x1e";
@@ -20,6 +20,17 @@ test("the log reads into commits with their parents, author, time and refs", () 
 test("refs leave out HEAD alone and a remote's HEAD", () => {
   assert.deepEqual(refsOf("HEAD, origin/HEAD, feature/goto"), [{ name: "feature/goto", kind: "remote" }]);
   assert.deepEqual(refsOf("eng-412"), [{ name: "eng-412", kind: "branch" }]);
+});
+
+test("a commit is reviewed on the local branch that ends soonest after it, else a remote one, and on none once origin's default has it", () => {
+  const of = (...refs) => branchOf(refs.map(([ref, symref = ""]) => `${ref}${US}${symref}\n`).join(""));
+  assert.equal(of(["refs/heads/eng-412"], ["refs/remotes/origin/HEAD", "origin/trunk"], ["refs/remotes/origin/trunk"]), null);
+  assert.equal(of(["refs/heads/eng-412"], ["refs/remotes/origin/main"]), null, "origin does not say its default: main by name");
+  assert.equal(of(["refs/heads/eng-412"], ["refs/heads/main"]), "main", "not pushed yet");
+  assert.equal(of(["refs/heads/eng-412"], ["refs/remotes/upstream/HEAD", "upstream/main"], ["refs/remotes/upstream/main"]), "upstream/main", "a fork behind its upstream");
+  assert.equal(of(["refs/remotes/origin/eng-412"], ["refs/heads/eng-412"], ["refs/heads/eng-413-on-top"]), "eng-412");
+  assert.equal(of(["refs/remotes/origin/feature/goto"], ["refs/remotes/origin/later"]), "origin/feature/goto");
+  assert.equal(of(), null, "a detached commit is on none");
 });
 
 test("a straight history keeps one lane", () => {

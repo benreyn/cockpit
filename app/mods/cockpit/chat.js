@@ -9,8 +9,7 @@ import * as base from "gpui-base";
 
 // A Herdr older than 0.1.15 has no ScrollHandle: the conversation still draws, it just does not follow its own end.
 const ScrollHandle = base.ScrollHandle ?? null;
-import { focused, run, exec, notify, shared, setShared, appHome, home, window as win } from "herdr";
-import * as herdr from "herdr";
+import { focused, run, exec, notify, shared, setShared, appHome, home } from "herdr";
 import * as hub from "./hub.js";
 import { take, testKeys } from "./person.js";
 import { openUrl } from "./hub.js";
@@ -27,11 +26,11 @@ import { ChatStart } from "./chatstart.js";
 import { modelName, pickChips, modeOf, modeChoices, unaskedModes, asksLess, nextMode } from "./picks.js";
 import { statusMark } from "./chat-top.js";
 import { hint, keyText } from "./commands.js";
-import { pasteImage, thumbnail, IMAGE_LINE } from "./paste.js";
+import { pasteImage, chooseFiles, thumbnail, IMAGE_LINE } from "./paste.js";
 import { linkify, imagesIn, pathOf, fileAndLine, expand } from "./textlinks.js";
 import { openCode } from "./code.js";
 import { TOOK, boxTakesBack } from "./browser.js";
-import { tokens, TEXT, RADIUS, Icon, Spinner, Chip, Empty, Card, Button, HubDown, openMenu, AgentLogo, dur, keysIn } from "./ui.js";
+import { tokens, TEXT, RADIUS, Icon, Spinner, Chip, Empty, Card, Button, HubDown, openMenu, Picker, AgentLogo, dur, keysIn } from "./ui.js";
 import { NEXT_KEYS, NextSteps, nextKey, nextShown } from "./next-steps.js";
 
 /** The subject of a start box the palette opened: no agent, the box is Start work. */
@@ -498,7 +497,7 @@ export default class Chat {
         this.asked(cx);
         this.keepBox();
         // With no agent to read, the box is Start work: what it holds is planned on this clock.
-        if (this.value && !this.row() && !this.session()) this.starter.sync(this.input.value(), cx);
+        if (this.value && !this.row() && !this.session() && !this.starter.expects(this.target)) this.starter.sync(this.input.value(), cx, Date.now(), this.files);
         await hub.sleep(cx, 400);
       }
     });
@@ -1116,7 +1115,7 @@ export default class Chat {
       if (text.startsWith("/") && this.row() && !this.session()) this.mirrorType(text, cx, (cx) => this.pressKeys(["enter"], cx, () => (this.mirror = null)));
     }
     else if (c === "chat:pr:open") this.row()?.pr?.url && openUrl(this.row().pr.url);
-    // Go to file's ⌘⏎: a mention added to what the box holds, never sent.
+    // Go to file's ⌘⏎ and Search's Add to agent: text added to what the box holds, never sent.
     else if (c.startsWith("chat:insert:")) {
       const was = this.input.value();
       this.input.set_value(`${was}${was && !/\s$/.test(was) ? " " : ""}${c.slice("chat:insert:".length)}`);
@@ -1400,22 +1399,14 @@ export default class Chat {
     });
   }
 
-  /**
-   * Herdr's own file picker chooses the files (0.1.18); an older Herdr goes through osascript, macOS's open panel, and
-   * elsewhere a drop on the box is the way. The clipboard's image is read wherever a tool for it is there.
-   */
+  /** Attaches the files the person chooses (`chooseFiles`), or the clipboard's image, read wherever a tool for it is there. */
   pick(what, cx) {
     if (what === "clipboard") return this.pasteFromClipboard(cx, true);
-    const native = typeof herdr.pickFiles === "function";
-    const mac = win()?.platform === "macos";
-    if (!native && !mac) return notify({ title: "Drop the file on the box", body: "Choosing goes through macOS; a drop works anywhere.", level: "info" });
-    const script = ["try", 'return POSIX path of (choose file with prompt "Send a file to the agent")', "on error", 'return ""', "end try"];
     const subject = this.target;
     cx.spawn(async (cx) => {
       try {
-        const paths = native
-          ? ((await herdr.pickFiles({ prompt: "Attach", multiple: true })) ?? [])
-          : [String((await exec("osascript", script.flatMap((line) => ["-e", line])))?.stdout ?? "").trim()].filter(Boolean);
+        const paths = await chooseFiles();
+        if (!paths) return notify({ title: "Drop the file on the box", body: "Choosing goes through macOS; a drop works anywhere.", level: "info" });
         for (const path of paths) this.attach(path, cx, subject);
       } catch (e) {
         notify({ title: "Could not read that", body: String(e?.message ?? e), level: "warning" });
@@ -2198,13 +2189,15 @@ export default class Chat {
     const typed = this.input.value().trim();
     const text = [...this.files, typed].filter(Boolean).join("\n");
     if (!row && !live) {
+      // The agent the last start made, not listed yet: its box keeps what it holds rather than start another.
+      if (subject && this.starter.expects(subject)) return notify({ title: "No agent here yet", body: "What the box holds stays: send it once its conversation shows.", level: "info", timeout: 4000 });
       // What a window command typed starts from a click on ↑ only: ⏎ is the person's key, whatever it was meant for.
       const outside = this.typedOutside;
       if (outside && outside.target === (this.target ?? null) && this.input.value().trim()) {
         if (how === "key") return notify({ title: "Typed from outside the window", body: "Click ↑ to start it.", level: "info", timeout: 4000 });
       }
       // No agent to send it to: the box starts one (with no prompt too), and the chat follows it once it is there.
-      this.starter.start(cx, (key, cx) => (this.clearBox(), key && this.open(key, cx)), this.input.value());
+      this.starter.start(cx, (key, cx) => this.startOver(subject, key, cx), this.input.value(), this.files);
       return cx.notify();
     }
     if (!text || text === PLAN_COMMENT.trim() || this.sent?.state === "sending") return cx.notify();
@@ -2269,6 +2262,27 @@ export default class Chat {
     if (!typed.startsWith(PLAN_COMMENT)) this.input.set_value(`${PLAN_COMMENT}${typed}`);
     this.input.focus();
     cx.notify();
+  }
+
+  /**
+   * A start from the subject's box is over, `key` the agent it made or brought up: what went with it leaves that box,
+   * and a file attached since moves to the agent's. Work that was open already was handed nothing: its words and files
+   * go to its own box, or to a start box when no agent is named, and the person is told.
+   */
+  startOver(subject, key, cx) {
+    const { source, files } = this.starter.s;
+    const unsent = files.length > 0 && !this.starter.handed();
+    const here = subject === this.target;
+    const since = (here ? this.files : (this.drafts.get(subject)?.files ?? [])).filter((f) => !files.includes(f));
+    const left = unsent ? [...files, ...since] : since;
+    if (here) this.clearBox();
+    else this.drafts.delete(subject);
+    const to = key || (left.length ? BLANK : null);
+    if (to) this.open(to, cx);
+    for (const path of left) this.attach(path, cx);
+    if (!unsent) return;
+    this.input.set_value([this.input.value(), source].filter(Boolean).join("\n"));
+    notify({ title: `\u201c${this.starter.run.label || this.starter.run.title}\u201d was open already`, body: "Nothing was sent to it: your words and files are in the box.", level: "warning" });
   }
 
   /**
@@ -3122,28 +3136,8 @@ export default class Chat {
   }
 
   /** A word in the bottom bar that opens a menu: the permission mode, the model. */
-  picker(id, { label, icon, logo, color, tooltip, items }, k) {
-    return h_flex()
-      .id(id)
-      .h(26)
-      .px(7)
-      .gap(5)
-      .flex_none()
-      .items_center()
-      .rounded(RADIUS.md)
-      .cursor_pointer()
-      .text_size(TEXT.sm)
-      .text_color(color ?? k.mutedFg)
-      .hover((s) => s.bg(k.accent))
-      .tooltip(tooltip)
-      .when(Boolean(icon), (e) => e.child(Icon(icon, { size: 14, color: color ?? k.mutedFg })))
-      .when(Boolean(logo), (e) => e.child(AgentLogo(logo, { size: 14, color: color ?? k.mutedFg })))
-      .child(div().child(label))
-      .child(Icon("chevron-down", { size: 13, color: k.dim }))
-      .on_click((_e, cx) => {
-        openMenu(typeof items === "function" ? items() : items, { width: 240 });
-        cx.notify();
-      });
+  picker(id, options, k) {
+    return Picker(id, options, k);
   }
 
   /** The box: what you type, and under it what the agent may do, which model answers, and the way to send it. */

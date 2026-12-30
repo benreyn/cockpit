@@ -1,16 +1,19 @@
 // Start work's form as data, shared by the dialog (start.js): what the person picked, the request the hub plans and
 // runs from it, what a blocker's fix changes, and how a plan or a run reads. No natives, so tests load it as it is.
 
-/** A new form's state; `source` is a ticket's key, a PR's URL, a prompt or nothing, `id` a run it shows. */
+/** A new form's state; `source` is a ticket's key, a PR's URL, a prompt or nothing, `id` a run it shows, `files` the paths that go with the prompt. */
 export function emptyState(source = "", id = `g${Date.now()}`) {
-  return { id, source: String(source ?? ""), repo: null, agent: null, mode: null, account: null, here: false, base: "", branch: "", model: "", effort: "", fast: "", extra: {} };
+  return { id, source: String(source ?? ""), files: [], repo: null, agent: null, mode: null, account: null, here: false, base: "", branch: "", model: "", effort: "", fast: "", extra: {} };
 }
 
-/** The request as the hub's `start_work` fetch and `start work` act take it; fast mode is left out unless picked. */
+/**
+ * The request as the hub's `start_work` fetch and `start work` act take it; fast mode is left out unless picked. The files
+ * are lines after the source, whose first word names a ticket or a PR.
+ */
 export function requestOf(s) {
   const fast = { on: true, off: false }[s.fast ?? ""];
   return {
-    id: s.id, text: s.source.trim(), worktree: s.here ? "here" : "new", base: s.base.trim(), branch: s.branch.trim(), model: s.model.trim(),
+    id: s.id, text: [s.source.trim(), ...(s.files ?? [])].filter(Boolean).join("\n"), worktree: s.here ? "here" : "new", base: s.base.trim(), branch: s.branch.trim(), model: s.model.trim(),
     effort: s.effort ?? "", ...(fast === undefined ? {} : { fast }), repo: s.repo ?? "", agent: s.agent ?? "", mode: s.mode ?? "", account: s.account ?? "", ...s.extra,
   };
 }

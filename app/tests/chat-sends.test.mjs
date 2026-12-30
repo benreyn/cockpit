@@ -6,8 +6,8 @@ import { test } from "node:test";
 
 const MODS = new URL("../mods/cockpit/", import.meta.url);
 
-async function subjectFixture({ focusedOn = "t41" } = {}) {
-  const calls = [], acts = [];
+async function subjectFixture({ focusedOn = "t41", planFor = () => ({}) } = {}) {
+  const calls = [], acts = [], asked = [], starts = [];
   const shared = { layout: "cockpit-chat" };
   // Herdr's focus as it is with an agent in front: its pane's terminal, its tab, and the agent its blocks would show.
   const focus = focusedOn ? { agent: focusedOn, terminal: focusedOn, tab: `tab-${focusedOn}` } : {};
@@ -26,7 +26,12 @@ async function subjectFixture({ focusedOn = "t41" } = {}) {
       layout: () => null,
     },
     "./hub.js": {
-      subscribe: (_cx, spec) => (calls.push(["subscribe", spec]), { stop() {} }),
+      subscribe: (cx, spec, onMessage) => {
+        calls.push(["subscribe", spec]);
+        if (spec.views[0].name === "start") starts.push((run) => onMessage({ view: "start", value: { run } }, cx));
+        return { stop() {} };
+      },
+      fetchDetails: async (_kind, { request }) => (asked.push(request), planFor(request)),
       act: (app, action, args) => new Promise((resolve, reject) => { acts.push([app, action, args]); waiting.push({ resolve, reject }); }),
       view: async () => null,
       openUrl: () => {},
@@ -62,7 +67,7 @@ async function subjectFixture({ focusedOn = "t41" } = {}) {
     modules.set(name, module);
     return module;
   }
-  const module = new SourceTextModule('export * from "./chat.js"; export { default as Chat } from "./chat.js"; export { AgentsModel } from "./agentsui.js"; export { keyed, unkey } from "./person.js";', { context });
+  const module = new SourceTextModule('export * from "./chat.js"; export { default as Chat } from "./chat.js"; export { ChatStart } from "./chatstart.js"; export { AgentsModel } from "./agentsui.js"; export { keyed, unkey } from "./person.js";', { context });
   await module.link(load);
   await module.evaluate();
   const mod = module.namespace;
@@ -72,7 +77,7 @@ async function subjectFixture({ focusedOn = "t41" } = {}) {
   const work = [];
   const cx = { notify() {}, spawn: (f) => work.push(f(cx)), timer: { after: () => {} } };
   const tick = () => new Promise((r) => setTimeout(r, 5));
-  return { mod, chat, cx, calls, acts, waiting, shared, focus, type: (t) => (typed = t), settled: () => Promise.all(work), tick };
+  return { mod, chat, cx, calls, acts, asked, starts, waiting, shared, focus, type: (t) => (typed = t), settled: () => Promise.all(work), tick };
 }
 
 test("a keyed pick from another subject's menu cannot change the newly opened agent", async () => {
@@ -254,4 +259,114 @@ test("a plan left to review opens in the side panel by itself once", async () =>
   assert.equal(f.mod.planSeen("plan-9d2e0000-1"), false);
   assert.equal(f.mod.planSeen("plan-9d2e0000-1"), true);
   assert.equal(f.mod.planSeen("plan-9d2e0000-2"), false, "a rewrite is a plan of its own");
+});
+
+// The empty box in front, its start form's plan coming back as `place`.
+async function emptyBox(place) {
+  const f = await subjectFixture({ focusedOn: null, planFor: (r) => ({ ok: true, place, label: "eng-412", driven: r.driven, agent: "claude", steps: [], blockers: [], choices: { agents: [{ id: "claude", name: "Claude Code", drives: true }] } }) });
+  Object.assign(f.chat, { target: null, value: { agent: null, messages: [] }, starter: new f.mod.ChatStart(), row: () => null, session: () => null, driven: () => false, hints: () => ({ items: [] }) });
+  const press = async () => {
+    f.chat.send(f.cx, "key");
+    await f.tick();
+  };
+  // What the hub did: a start with an agent step handed it the prompt, one with only a space step brought it into view.
+  const over = (pane, step = "agent") => f.starts.at(-1)({ id: f.chat.starter.run.id, label: "eng-412", state: "done", steps: [{ id: step, text: "" }], made: pane ? { pane } : {} });
+  const held = () => [f.chat.target, f.chat.input.value(), [...f.chat.files]];
+  const told = () => f.calls.filter(([what]) => what === "notify").map(([, n]) => n);
+  return { ...f, press, over, held, told };
+}
+
+test("files attached in the empty box go with the start, after its words, and leave the box with them", async () => {
+  const f = await emptyBox("worktree");
+  f.type("ENG-412 match the mock");
+  f.chat.attach("/tmp/acme/mock.png", f.cx);
+  f.chat.attach("/tmp/acme/notes.txt", f.cx);
+  await f.press();
+  assert.deepEqual([f.acts.length, f.acts[0]?.[2][0].text], [1, "ENG-412 match the mock\n/tmp/acme/mock.png\n/tmp/acme/notes.txt"]);
+  f.over("claude:s-41");
+  assert.deepEqual(f.held(), ["claude:s-41", "", []]);
+  assert.deepEqual(f.told(), []);
+});
+
+test("a file attached while the start runs waits in the new agent's box", async () => {
+  const f = await emptyBox("worktree");
+  f.type("ENG-412");
+  f.chat.attach("/tmp/acme/mock.png", f.cx);
+  await f.press();
+  f.chat.attach("/tmp/acme/late.png", f.cx);
+  f.over("claude:s-41");
+  assert.deepEqual(f.held(), ["claude:s-41", "", ["/tmp/acme/late.png"]]);
+});
+
+test("work that was open already takes no prompt: the words and files stay in a box, and the person is told", async () => {
+  // The last one was opened elsewhere after the plan: what the hub did counts.
+  for (const [place, pane, box] of [["focus", null, "start:"], ["space", "claude:s-41", "claude:s-41"], ["worktree", null, "start:"]]) {
+    const f = await emptyBox(place);
+    f.type("ENG-412 match the mock");
+    f.chat.attach("/tmp/acme/mock.png", f.cx);
+    await f.press();
+    f.over(pane, "space");
+    assert.deepEqual(f.held(), [box, "ENG-412 match the mock", ["/tmp/acme/mock.png"]]);
+    assert.equal(f.told().length, 1);
+    assert.match(f.told()[0].title, /eng-412.*open already/);
+  }
+});
+
+test("a start that ends while another agent is in front leaves that agent's draft alone", async () => {
+  const f = await emptyBox("worktree");
+  f.chat.open("start:", f.cx);
+  f.type("ENG-412");
+  await f.press();
+  f.chat.open("t42", f.cx);
+  f.type("a draft for t42");
+  f.chat.attach("/tmp/acme/t42.png", f.cx);
+  f.over("claude:s-41");
+  assert.deepEqual(f.held(), ["claude:s-41", "", []]);
+  assert.deepEqual([f.chat.drafts.get("t42")?.text, [...(f.chat.drafts.get("t42")?.files ?? [])]], ["a draft for t42", ["/tmp/acme/t42.png"]]);
+});
+
+test("work planned as open that the hub started after all took its words and files: none are left to send twice", async () => {
+  const f = await emptyBox("focus");
+  f.type("ENG-412 match the mock");
+  f.chat.attach("/tmp/acme/mock.png", f.cx);
+  await f.press();
+  f.over("claude:s-41");
+  assert.deepEqual([f.held(), f.told()], [["claude:s-41", "", []], []]);
+});
+
+test("⏎ in the box of an agent just started, not listed yet, starts no second one", async () => {
+  const f = await emptyBox("worktree");
+  f.type("ENG-412");
+  await f.press();
+  f.chat.attach("/tmp/acme/late.png", f.cx);
+  f.over("t45");
+  await f.press();
+  assert.equal(f.acts.filter(([app, action]) => app === "start" && action === "work").length, 1);
+  assert.deepEqual(f.held(), ["t45", "", ["/tmp/acme/late.png"]], "it waits there");
+  assert.equal(f.told().length, 1);
+});
+
+test("a start that failed in its terminal holds back no new one typed there, and its Retry from another box is followed", async () => {
+  const f = await emptyBox("worktree");
+  const works = () => f.acts.filter(([app, action]) => app === "start" && action === "work").length;
+  const failed = () => f.starts.at(-1)({ id: f.chat.starter.run.id, state: "failed", steps: [{ id: "agent", text: "" }], made: { pane: "t45" }, error: { step: "setup", text: "exit 1" } });
+  f.type("ENG-412");
+  await f.press();
+  failed();
+  assert.equal(f.chat.target, "t45");
+  assert.equal(f.chat.starter.expects("t45"), false);
+  f.chat.open("start:", f.cx);
+  f.type("ENG-412");
+  await f.press();
+  assert.deepEqual(f.acts.at(-1).slice(0, 2), ["start", "retry"]);
+  f.waiting.at(-1).resolve({ note: "running the setup again" });
+  await f.tick();
+  failed();
+  assert.deepEqual(f.held(), ["t45", "", []], "followed to its terminal again");
+  f.type("ENG-415");
+  f.chat.starter.sync("ENG-415", f.cx);
+  await f.press();
+  f.chat.starter.sync("ENG-415", f.cx, Date.now() + 1000);
+  await f.tick();
+  assert.deepEqual([works(), f.told()], [2, []]);
 });
